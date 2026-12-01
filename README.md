@@ -2,6 +2,16 @@
   <img src="assets/spoolio-banner.png" alt="Spoolio" width="600">
 </p>
 
+<p align="center">
+  <a href="https://cloud.orcaslicer.com/p/361caf943845"><img alt="OrcaCloud Subscribers" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.orcaslicer.com%2Fapi%2Fv1%2Fplugins%2Fshare%2F361caf943845&query=%24.subscriber_count&label=OrcaCloud%20Subscribers&style=flat-square&color=7E86F0&cacheSeconds=3600"></a>
+  <a href="https://cloud.orcaslicer.com/p/361caf943845"><img alt="OrcaCloud Likes" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.orcaslicer.com%2Fapi%2Fv1%2Fplugins%2Fshare%2F361caf943845&query=%24.like_count&label=Likes&style=flat-square&color=7E86F0&cacheSeconds=3600"></a>
+  <a href="https://cloud.orcaslicer.com/p/361caf943845"><img alt="Release" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.orcaslicer.com%2Fapi%2Fv1%2Fplugins%2Fshare%2F361caf943845&query=%24.version&label=Release&prefix=v&style=flat-square&color=7E86F0&cacheSeconds=3600"></a>
+  <a href="LICENSE"><img alt="Licence: PolyForm Shield 1.0.0" src="https://img.shields.io/badge/Licence-PolyForm%20Shield%201.0.0-7E86F0?style=flat-square"></a>
+  <img alt="OrcaSlicer 2.5+" src="https://img.shields.io/badge/OrcaSlicer-2.5%2B-5A61C9?style=flat-square">
+  <img alt="Python, single file" src="https://img.shields.io/badge/Python-single%20file-3776AB?style=flat-square&logo=python&logoColor=white">
+  <img alt="No extra packages" src="https://img.shields.io/badge/Dependencies-none-2E9E6A?style=flat-square">
+</p>
+
 # Spoolio for OrcaSlicer
 
 Spoolio is a Bambu Lab inspired filament management plugin for OrcaSlicer. It reads your spools from your self-hosted [Spoolman](https://github.com/Donkie/Spoolman) server or your Bambu Cloud account, shows what is loaded on each of your printers, follows your prints live and books the filament they used back to Spoolman. It works with Bambu Lab, Klipper (Moonraker), PrusaLink and OctoPrint printers.
@@ -156,6 +166,12 @@ OrcaSlicer asks before a plugin does anything sensitive. Expect a prompt the fir
 > - Multi-colour spools are matched on their main colour only.
 >
 > **Toolheads from your slice.** When you slice for a linked Klipper, PrusaLink or OctoPrint printer, Slice Sync also matches each sliced filament to your spools and fills in its toolheads (or MMU gates). One match is set straight away, several ask you to pick. With more than one of these printers linked, the Printer tab asks which OrcaSlicer printer belongs to which, and you can turn it off per printer under Live Link. Bambu printers and Happy Hare gates are left alone, as they report their own.
+
+## Also by me: Purgatory
+
+<a href="https://github.com/danm1989/purgatory-orcaslicer"><img alt="Purgatory on GitHub" src="https://img.shields.io/badge/check%20out-Purgatory%20for%20OrcaSlicer-7E86F0?style=for-the-badge&logo=github"></a>
+
+[**Purgatory**](https://github.com/danm1989/purgatory-orcaslicer) is my other OrcaSlicer plugin. It shows where your purge goes on multi-colour prints, helps you find the lowest flush each colour swap really needs, and tracks the time, filament and money you could save.
 
 ## Feedback
 
