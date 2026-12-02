@@ -1,3 +1,14 @@
+## [0.14.1] - 2026-12-02
+
+### Added
+- Added a Skip button to prints waiting in Recent Bookings. Skipped prints don't go into Stats, and pressing Book on a skipped print brings it back if you change your mind.
+
+### Changed
+- You can now set a slot to 0 g when booking a print. That slot is left out and shows as Skipped.
+
+### Fixed
+- Fixed an issue where a print cancelled before it started wanted to book its full filament amount. Progress now only counts once the first layer has printed, so a print cancelled before then books nothing.
+
 ## [0.14.0] - 2026-11-27
 
 Spoolio presets can now carry every filament setting you change in OrcaSlicer, not just the ones Spoolio sets. Change a Spoolio preset, slice, and Spoolio offers to save your changes to Spoolman. Configure OrcaSlicer Presets has been reorganised into sections that fold open, and the spool editor now mimics how Spoolman ‘edit weight’ works. This update also squashes a considerable number of bugs found in a review of the codebase and its interaction with OrcaSlicer.
