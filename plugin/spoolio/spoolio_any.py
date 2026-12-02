@@ -1955,7 +1955,7 @@ def usage_track(dev_id: str, state: dict, has_state: bool) -> list[tuple]:
             plan = _usage["plan"]["slots"] if new and _usage["plan"] else None
             state["run"] = {"id": f"{dev_id}-{int(time.time())}", "plan": plan, "file": None, "job": ident,
                             "name": str(job.get("subtask_name") or job.get("gcode_file") or "Print")[:80],
-                            "trays": _loaded(state), "pct": pct, "late": not new,
+                            "trays": _loaded(state), "pct": 0 if new else pct, "go": not new, "late": not new,
                             "net": state.get("kind") == "net"}
             state["idle_seen"] = False
             events.append(("start", dev_id, dict(state["run"])))
@@ -1963,9 +1963,14 @@ def usage_track(dev_id: str, state: dict, has_state: bool) -> list[tuple]:
             state["last"] = ident
             events.append(("last", dev_id, ident))
         return events
+    was = go = run.get("go", True)
     if gcode in LIVE_STATES:
-        step = pct // 5 != run["pct"] // 5 or run["job"] != ident
-        run["pct"] = max(run["pct"], pct)
+        # Progress only counts once the first layer prints; before that the printer may still show the last job's.
+        if not go and gcode == "RUNNING" and _int((state.get("prog") or {}).get("layer_num"), 1) >= 1:
+            run["go"] = go = True
+        step = go != was or go and pct // 5 != run["pct"] // 5 or run["job"] != ident
+        if go:
+            run["pct"] = max(run["pct"], pct)
         run["job"] = ident
         if step:
             events.append(("save", dev_id, dict(run)))
@@ -1976,7 +1981,7 @@ def usage_track(dev_id: str, state: dict, has_state: bool) -> list[tuple]:
     state["idle_seen"] = True
     state["last"] = ident if ident["name"] or ident["file"] else state.get("last")
     result = "finished" if gcode == "FINISH" else "cancelled"
-    events.append(("end", dev_id, _ended(run, state["name"], result, max(run["pct"], pct))))
+    events.append(("end", dev_id, _ended(run, state["name"], result, max(run["pct"], pct) if go else 0)))
     return events
 
 
@@ -2349,6 +2354,7 @@ def usage_finish(run: dict, dev_id: str = "") -> None:
                     hist_note(dict(e, nb=True), by_id)
         usage_save(data)
     if not rows:
+        log.info("A print ended (%s, %d%%): no filament used, nothing to book", run["result"], run["pct"])
         return
     log.info("A print ended (%s, %d%%, grams from the %s): %d slots to book", run["result"], run["pct"],
              "job file" if src == "file" else "last slice", len(rows))
@@ -4060,7 +4066,7 @@ def usage_book(entry_id: str, chosen: list | None, retry: bool = False) -> None:
     done = {}
     try:
         for row in entry["rows"]:
-            if row["state"] == "booked" or (retry and row["slot"] not in wanted):
+            if row["state"] == "booked" or (retry or row["state"] == "skipped") and row["slot"] not in wanted:
                 continue
             pick = wanted.get(row["slot"], {})
             spool = _int(pick.get("spool")) if pick.get("spool") not in (None, "") else row["spool"]
@@ -4068,6 +4074,9 @@ def usage_book(entry_id: str, chosen: list | None, retry: bool = False) -> None:
                 grams = float(pick["grams"]) if "grams" in pick else row["grams"]
             except (TypeError, ValueError):
                 grams = 0.0
+            if grams == 0 and "grams" in pick:
+                done[row["slot"]] = {"state": "skipped", "error": "", "try": None}
+                continue
             if spool in (None, -1) or not 0 < grams <= 5000:
                 continue
             try:
@@ -4081,8 +4090,30 @@ def usage_book(entry_id: str, chosen: list | None, retry: bool = False) -> None:
                                  "try": None}
             log.info("Booked %.1f g to Spoolman spool %s", grams, spool)
     finally:
-        _settle(entry_id, done, by_id, lambda e: e.update(
-            state="booked" if all(r["state"] == "booked" for r in e["rows"]) else "pending"))
+        _settle(entry_id, done, by_id, lambda e: e.update(state=_book_state(e["rows"])))
+
+
+def _book_state(rows: list) -> str:
+    if any(r["state"] not in ("booked", "skipped") for r in rows):
+        return "pending"
+    return "booked" if any(r["state"] == "booked" for r in rows) else "skipped"
+
+
+def usage_skip(entry_id: str, back: bool = False) -> None:
+    """Skip a print without booking it, or reopen a skipped one."""
+    with _usage_lock:
+        data = usage_load()
+        e = next((e for e in data["prints"] if e.get("id") == entry_id), None)
+        if e is None or entry_id in _booking or e.get("state") != ("skipped" if back else "pending"):
+            return
+        for r in e["rows"]:
+            if back and r["state"] == "skipped":
+                r["state"] = "open"
+            elif not back and r["state"] != "booked":
+                r.update({"state": "skipped", "error": "", "try": None})
+        e["state"] = "pending" if back else _book_state(e["rows"])
+        usage_save(data)
+    log.info("%s a print's booking", "Reopened" if back else "Skipped")
 
 
 def usage_retry() -> dict:
@@ -4132,6 +4163,8 @@ def usage_action(data: dict) -> dict:
         usage_book(str(data.get("run") or ""), data.get("rows"))
     elif kind == "usage_undo":
         usage_undo(str(data.get("run") or ""))
+    elif kind in ("usage_skip", "usage_reopen"):
+        usage_skip(str(data.get("run") or ""), kind == "usage_reopen")
     return usage_state()
 
 
@@ -5658,29 +5691,32 @@ MAIN_PAGE = """
     }
 
     function rbTotal(p) {
-      return p.rows.reduce(function (a, r) { return a + r.grams; }, 0);
+      return p.rows.reduce(function (a, r) { return a + (r.state === "skipped" ? 0 : r.grams); }, 0);
     }
 
     function rbCard(p) {
       const result = p.result === "finished" ? "Finished" : p.result === "unknown" ? "Result Unknown" : "Stopped at " + p.pct + "%";
       const chip = p.state === "booked" ? '<span class="u-chip">Booked ' + usageGrams(rbTotal(p)) + '</span>' :
-        p.state === "undone" ? '<span class="u-chip off">Undone</span>' : '<span class="u-chip warn">Not Booked</span>';
-      const busy = usageBooking || usageUndoing;
-      const btn = p.state === "booked" ? '<button class="sbtn" data-usage="undo"' + (busy ? " disabled" : "") + '>Undo</button>' :
-        '<button class="sbtn primary" data-usage="book"' + (busy ? " disabled" : "") + '>' + (usageBooking === p.id ? "Booking..." : "Book") + '</button>';
+        p.state === "undone" ? '<span class="u-chip off">Undone</span>' : p.state === "skipped" ? '<span class="u-chip off">Skipped</span>' :
+        '<span class="u-chip warn">Not Booked</span>';
+      const busy = usageBooking || usageUndoing ? " disabled" : "";
+      const btn = p.state === "booked" ? '<button class="sbtn" data-usage="undo"' + busy + '>Undo</button>' :
+        p.state === "skipped" ? '<button class="sbtn" data-usage="reopen"' + busy + ' title="Bring this print back to book it">Book</button>' :
+        (p.state === "pending" ? '<button class="sbtn ghost" data-usage="skip"' + busy + ' title="Leave this print unbooked">Skip</button>' : "") +
+        '<button class="sbtn primary" data-usage="book"' + busy + '>' + (usageBooking === p.id ? "Booking..." : "Book") + '</button>';
       const rows = p.state === "pending" ? p.rows.map(function (r) { return usageRow(p, r); }).join("") :
         p.rows.map(function (r) {
           const colour = r.colour ? "#" + String(r.colour).replace(/^#/, "") : "#888";
           return '<div class="u-row"><span class="d" style="background:' + esc(colour) + '"></span>' +
             '<span class="u-slot">' + (r.where ? esc(r.where) : "Slot " + r.slot) + (r.material ? " · " + esc(r.material) : "") + '</span>' +
-            '<span class="u-spool">' + esc(r.label) + '</span><span class="u-amt">' + usageGrams(r.grams) + '</span>' +
+            '<span class="u-spool">' + esc(r.label) + '</span><span class="u-amt">' + (r.state === "skipped" ? "Skipped" : usageGrams(r.grams)) + '</span>' +
             (r.error ? '<div class="u-err">' + esc(r.error) + '</div>' : "") + '</div>';
         }).join("");
       const note = p.state !== "pending" ? "" :
         p.tracked ? "Moonraker is linked to Spoolman and may have booked this print already. Check Spoolman before booking it here." :
         p.late ? "Spoolio lost contact with the printer during this print, so check the grams before booking." :
-        p.result === "finished" ? "" : "The print did not finish, so the grams are an estimate from its progress.";
-      return '<div class="u-card' + (p.state === "undone" ? " undone" : "") + '" data-run="' + esc(p.id) + '"><div class="u-h"><b>' + esc(p.name) + '</b>' +
+        p.result === "finished" ? "" : "The print did not finish, so the grams are an estimate from its progress. Set a slot to 0 g to leave it out, or Skip to book nothing.";
+      return '<div class="u-card' + (p.state === "undone" || p.state === "skipped" ? " undone" : "") + '" data-run="' + esc(p.id) + '"><div class="u-h"><b>' + esc(p.name) + '</b>' +
         '<span class="sub">' + esc(p.printer) + ' · ' + result + ' · ' + rbWhen(p.time) + '</span>' + chip + btn + '</div>' + rows +
         (note ? '<div class="ams-note" style="margin: 6px 0 0">' + note + '</div>' : "") + '</div>';
     }
@@ -5805,6 +5841,9 @@ MAIN_PAGE = """
         rbUndo = null;
       } else if (kind === "undo" && card) {
         rbUndo = card.dataset.run;
+      } else if ((kind === "skip" || kind === "reopen") && card && !usageBooking && !usageUndoing) {
+        orca.postMessage({ type: kind === "skip" ? "usage_skip" : "usage_reopen", run: card.dataset.run });
+        return;
       } else if (kind === "unbook" && rbUndo && !usageUndoing) {
         usageUndoing = true;
         orca.postMessage({ type: "usage_undo", run: rbUndo });
@@ -10001,7 +10040,7 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
                 save_printer_code(data.get("id"), data.get("code"))
             elif msg_type == "printer_test":
                 _bg(lambda: self.post_message(printer_test(data)))
-            elif msg_type in ("usage_mode", "usage_book", "usage_undo"):
+            elif msg_type in ("usage_mode", "usage_book", "usage_undo", "usage_skip", "usage_reopen"):
                 _bg(lambda: self.post_message({"type": "usage", "usage": usage_action(data)}))
             elif msg_type == "stats":
                 _bg(lambda: self.post_message({"type": "stats", "stats": stats_data(data.get("period"))}))
