@@ -2690,9 +2690,11 @@ _pmap: dict = {}
 _psync = threading.Lock()
 
 
-def _skip_msg(skipped: list[dict], per: str) -> str:
+def _skip_msg(skipped: list[dict], per: str, sfx: bool | None = None) -> str:
     if not skipped:
         return ""
+    if sfx is None:
+        sfx = parse_presets(cfg().get("presets"))["sfx"]
     noun = "spool" if per == "spool" else "filament"
     n = len(skipped)
     head = ", ".join(f"{x['name']} ({x['mat']})" for x in skipped[:3])
@@ -2700,7 +2702,8 @@ def _skip_msg(skipped: list[dict], per: str) -> str:
     return (
         f"No OrcaSlicer preset created for {n} {noun}{'' if n == 1 else 's'} "
         f"(no matching OrcaSlicer material): {head}{more}. "
-        "Update the material in Spoolman (for example PLA+ to PLA) to include them."
+        + ("Update the material in Spoolman to one OrcaSlicer knows to include them." if sfx else
+           "Update the material in Spoolman (for example PLA Silk to PLA), or turn on Ignore Material Suffixes, to include them.")
     )
 
 
@@ -2745,6 +2748,7 @@ def parse_presets(value: object) -> dict:
             "per": "spool" if v.get("per") == "spool" else "filament",
             "name": " ".join(str(v.get("name") or "").split())[:120] or PNAME,
             "base": "pick" if v.get("base") == "pick" else "auto",
+            "sfx": parse_flag(v.get("sfx"), default=False),
             "printers": {str(k)[:32]: {"on": parse_flag(x.get("on"), default=False),
                                        "group": str(x.get("group") or "")[:120]}
                          for k, x in list(pr.items())[:8] if isinstance(x, dict)},
@@ -2955,8 +2959,26 @@ def _bval(base: str, key: str):
     return have[key]
 
 
-def _base(bases: list[dict], f: dict, names: list[str], pick: str = "") -> str:
-    mat = str(f.get("material") or "").upper()
+def _mkey(m: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", m.upper())
+
+
+def _mtype(mat: object, types: set, sfx: bool = False) -> str:
+    """The OrcaSlicer filament type for a Spoolman material: PLA+ is PLA, and with sfx PLA Silk or PETG-HS too."""
+    m = " ".join(str(mat or "").upper().split())
+    if not m or m in types:
+        return m
+    keys = {_mkey(t): t for t in sorted(types, key=len)}
+    parts = re.split(r"[^A-Z0-9]+", m) if sfx else [m]
+    for i in range(len(parts), 0, -1):
+        t = keys.get(_mkey("".join(parts[:i])))
+        if t:
+            return t
+    return m
+
+
+def _base(bases: list[dict], f: dict, names: list[str], pick: str = "", sfx: bool = False) -> str:
+    mat = _mtype(f.get("material"), {b["t"] for b in bases}, sfx)
     ven = str((f.get("vendor") or {}).get("name") or "").lower()
     words = [w for w in re.findall(r"[a-z+]{3,}", str(f.get("name") or "").lower()) if w != mat.lower()]
     best, top = "", None
@@ -2971,7 +2993,7 @@ def _base(bases: list[dict], f: dict, names: list[str], pick: str = "") -> str:
         s += sum(w in b["n"].lower() for w in words)
         if top is None or (s, -len(b["n"])) > top:
             best, top = b["n"], (s, -len(b["n"]))
-    return best if best or not pick else _base(bases, f, names)
+    return best if best or not pick else _base(bases, f, names, sfx=sfx)
 
 
 def _kg_cost(sp: dict, f: dict):
@@ -3095,6 +3117,7 @@ def build_presets(c: dict, spools: list, only: str = "",
                     sum((s["filament"].get("vendor") or {}).get("name") == vn for s in sps) == 1 else f"{x} #{f.get('id')}"
             label[id(sp)] = f"{x} #{sp['id']}" if c["per"] == "spool" and not has("spool") else x
     bases = _snap["bases"] if prs else []
+    types = {b["t"] for b in bases}
     out = []
     used: set = set()
     matched: set = set()
@@ -3113,7 +3136,8 @@ def build_presets(c: dict, spools: list, only: str = "",
             while name.casefold() in used:
                 n += 1
                 name = _pname(_pfill(pat, f, sp if sv else {}, f"{lb} ({n})", p["name"]) + ("" if has("name") else f" ({n})") + sfx)
-            base = _base(bases, f, nz, c["bases"].get(str(f.get("material") or "").upper(), "") if c["base"] == "pick" else "")
+            pick = c["bases"].get(_mtype(f.get("material"), types, c["sfx"]), "") if c["base"] == "pick" else ""
+            base = _base(bases, f, nz, pick, c["sfx"])
             if not base:
                 if skipped is not None:
                     unmatched.setdefault(key, {
@@ -3272,7 +3296,8 @@ def presets_info(want: object = None) -> dict:
                                 "nozzles": groups.get(g, [])})
     url = cfg().get("spoolman_url", "")
     spools = _spool_cache["spools"] if _spool_cache["url"] == url and url else []
-    mats = sorted({str(sp["filament"].get("material") or "").upper() for sp in spools
+    types = {b["t"] for b in _snap["bases"]}
+    mats = sorted({_mtype(sp["filament"].get("material"), types, c["sfx"]) for sp in spools
                    if isinstance(sp.get("filament"), dict) and sp["filament"].get("material")})
     if c["base"] == "pick" and mats:
         bases = _snap["bases"]
@@ -3285,7 +3310,7 @@ def presets_info(want: object = None) -> dict:
         es = build_presets(c, spools, first["id"], skipped=skipped)
         if c["on"]:
             out["skipped"] = skipped
-            out["skip_msg"] = _skip_msg(skipped, c["per"])
+            out["skip_msg"] = _skip_msg(skipped, c["per"], c["sfx"])
         if es:
             e = es[0]
             sp = dict(e["spool"], rfid_tags=sorted(spool_tags(e["spool"])))
@@ -9653,7 +9678,7 @@ PRESET_HTML = """<div class="srow" id="pm-card"><h3><span class="emoji">🧩</sp
   <div class="hint warn" id="pm-skip" hidden><strong>!</strong> <span id="pm-skt"></span></div>
   <div id="pm-opts"><div class="pm-lab">Settings</div><div class="pm-acc">
 <div class="pm-sec" data-s="pr"><div class="pm-sh" role="button" tabindex="0" aria-expanded="false"><span class="pm-ic"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="12" rx="2"/><path d="M8 21h8M12 15v6"/></svg></span><span class="pm-tx"><span class="pm-tt">Presets and Printers</span><span class="pm-sm" id="pm-s-pr"></span></span><span class="pm-chev">&#9656;</span></div><div class="pm-sb"><div class="field-label">Create one preset per:</div><div class="seg"><label><input type="radio" name="pm-per" value="filament">Filament</label><label><input type="radio" name="pm-per" value="spool">Spool</label></div><div class="hint">Spool gives each spool its own preset, with its ID added if the name leaves it out.</div><div class="field-label">Make presets for these printers:</div><div id="pm-prs"></div><div class="hint">A spool loaded in a printer only gets that printer's preset. Use With in Edit Spool changes this.</div><div class="field-label">Name each preset:</div><div class="pm-nm"><input id="pm-name" type="text" maxlength="120" spellcheck="false" autocomplete="off"><button type="button" class="pm-nmr" id="pm-nmr">Reset</button></div><div class="pm-chips" id="pm-chips"><button type="button" data-tok="brand">+ Brand</button><button type="button" data-tok="material">+ Material</button><button type="button" data-tok="name">+ Name</button><button type="button" data-tok="spool">+ Spool ID</button><button type="button" data-tok="printer">+ Printer</button></div><div class="pm-ex" id="pm-ex" hidden>Example: <b></b></div><div class="hint warn" id="pm-nmw" hidden><strong>!</strong> <span></span></div><div class="hint warn" id="pm-nmx" hidden><strong>!</strong> <span></span></div><div class="hint">Click a part to add it, or type your own text between parts. Name is the filament's name in Spoolman. Type any Spoolman extra field in braces to use it too, e.g. {colour}. Leave out Printer if you only make presets for one printer.</div></div></div>
-<div class="pm-sec" data-s="base"><div class="pm-sh" role="button" tabindex="0" aria-expanded="false"><span class="pm-ic"><svg viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 13 9 5 9-5"/></svg></span><span class="pm-tx"><span class="pm-tt">Base Presets</span><span class="pm-sm" id="pm-s-base"></span></span><span class="pm-chev">&#9656;</span></div><div class="pm-sb"><div class="seg"><label><input type="radio" name="pm-base" value="auto">Printer's Own Preset</label><label><input type="radio" name="pm-base" value="pick">Choose Per Material</label></div><div id="pm-mats"></div><div class="hint">Anything Spoolio doesn't set comes from this preset, or Generic if there is none.</div></div></div>
+<div class="pm-sec" data-s="base"><div class="pm-sh" role="button" tabindex="0" aria-expanded="false"><span class="pm-ic"><svg viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 13 9 5 9-5"/></svg></span><span class="pm-tx"><span class="pm-tt">Base Presets</span><span class="pm-sm" id="pm-s-base"></span></span><span class="pm-chev">&#9656;</span></div><div class="pm-sb"><div class="seg"><label><input type="radio" name="pm-base" value="auto">Printer's Own Preset</label><label><input type="radio" name="pm-base" value="pick">Choose Per Material</label></div><div id="pm-mats"></div><div class="hint">Anything Spoolio doesn't set comes from this preset, or Generic if there is none.</div><label class="check-row pm-tn"><input id="pm-sfx" type="checkbox">Ignore Material Suffixes</label><div class="hint">Match PLA Silk, PLA-CF or PETG HS to PLA or PETG when OrcaSlicer has no preset of that exact type. A + is always ignored, so PLA+ uses PLA.</div></div></div>
 <div class="pm-sec" data-s="sm"><div class="pm-sh" role="button" tabindex="0" aria-expanded="false"><span class="pm-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></span><span class="pm-tx"><span class="pm-tt">Values From Spoolman</span><span class="pm-sm" id="pm-s-sm"></span></span><span class="pm-chev">&#9656;</span></div><div class="pm-sb"><div class="pm-ck"><label class="check-row"><input type="checkbox" data-take="colour">Colour</label><label class="check-row"><input type="checkbox" data-take="temps">Nozzle and Bed Temperatures</label><label class="check-row"><input type="checkbox" data-take="dens">Density and Diameter</label><label class="check-row"><input type="checkbox" data-take="cost">Cost</label></div><label class="check-row pm-tn"><input id="pm-extra" type="checkbox">Map Matching Spoolman Extra Fields</label><div class="hint">Extra fields named like an OrcaSlicer filament setting override it (spool fields too, with one preset per spool).</div></div></div>
 <div class="pm-sec" data-s="tn"><div class="pm-sh" role="button" tabindex="0" aria-expanded="false"><span class="pm-ic"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></span><span class="pm-tx"><span class="pm-tt">Advanced Tuning</span><span class="pm-sm" id="pm-s-tn"></span></span><label class="pm-sw" title="Use Advanced Tuning From Spoolman"><input id="pm-tune" type="checkbox"><i></i></label><span class="pm-chev">&#9656;</span></div><div class="pm-sb"><div id="pm-tm" hidden></div><div class="pm-ck" id="pm-tks"><label class="check-row"><input type="checkbox" data-tk="flow">Flow Ratio</label><label class="check-row"><input type="checkbox" data-tk="pa">Pressure Advance</label><label class="check-row"><input type="checkbox" data-tk="mvs">Max Volumetric Speed</label><label class="check-row"><input type="checkbox" data-tk="rlen">Retraction Length</label><label class="check-row"><input type="checkbox" data-tk="rspd">Retraction Speed</label></div><div class="hint" id="pm-tkh">Adds a Tuning step to Edit Spool and offers to update Spoolman when a value changes. Blank values come from the base preset.</div></div></div>
 <div class="pm-sec" data-s="sy"><div class="pm-sh" role="button" tabindex="0" aria-expanded="false"><span class="pm-ic"><svg viewBox="0 0 24 24"><path d="M20 7H8a4 4 0 0 0 0 8h1"/><path d="m17 4 3 3-3 3"/><path d="M4 17h12a4 4 0 0 0 0-8h-1"/><path d="m7 20-3-3 3-3"/></svg></span><span class="pm-tx"><span class="pm-tt">Sync All Settings</span><span class="pm-sm" id="pm-s-sy"></span></span><label class="pm-sw" title="Sync All Filament Settings With Spoolman"><input id="pm-fs" type="checkbox"><i></i></label><span class="pm-chev">&#9656;</span></div><div class="pm-sb"><div class="hint" style="margin-top:10px">Change any filament setting on a Spoolio preset in OrcaSlicer and Spoolio saves it to Spoolman. Changes made in Spoolman come back to OrcaSlicer too.</div><div class="field-label">Save OrcaSlicer changes:</div><div class="seg"><label><input type="radio" name="pm-fsa" value="ask">Ask After Each Slice</label><label><input type="radio" name="pm-fsa" value="auto">Automatically</label></div><div class="field-label">New changes apply to:</div><div class="seg"><label><input type="radio" name="pm-fss" value="printer">This Printer Only</label><label><input type="radio" name="pm-fss" value="all">All Printers</label></div><div class="hint">You can change this for each setting when Spoolio asks.</div><div class="field-label">If a setting changed in both places:</div><div class="seg"><label><input type="radio" name="pm-fsc" value="ask">Ask Me</label><label><input type="radio" name="pm-fsc" value="spoolman">Spoolman Priority</label><label><input type="radio" name="pm-fsc" value="orca">OrcaSlicer Priority</label></div><div class="hint" id="pm-fsn"></div></div></div>
@@ -9778,7 +9803,7 @@ PRESET_JS = r"""
     var tk = {}, tn = {};
     document.querySelectorAll("#pm-card [data-take]").forEach(function (x) { tk[x.dataset.take] = x.checked; });
     document.querySelectorAll("#pm-card [data-tk]").forEach(function (x) { tn[x.dataset.tk] = x.checked; });
-    return { on: $("pm-on").checked, per: radio("pm-per") || "filament", name: $("pm-name").value.trim() || PN, base: radio("pm-base") || "auto", printers: pr, bases: bs,
+    return { on: $("pm-on").checked, per: radio("pm-per") || "filament", name: $("pm-name").value.trim() || PN, base: radio("pm-base") || "auto", sfx: $("pm-sfx").checked, printers: pr, bases: bs,
       take: tk, extra_map: $("pm-extra").checked, tune: { on: $("pm-tune").checked, keys: tn },
       sync: { on: $("pm-fs").checked, auto: radio("pm-fsa") === "auto", scope: radio("pm-fss") || "printer", clash: radio("pm-fsc") || "ask" } };
   }
@@ -9818,7 +9843,7 @@ PRESET_JS = r"""
     var c = cur(), pr = [];
     document.querySelectorAll("#pm-prs [data-p]").forEach(function (r) { if (r.querySelector("input").checked) pr.push(r.querySelector(".check-row").textContent.trim()); });
     $("pm-s-pr").textContent = (c.per === "spool" ? "One per spool" : "One per filament") + " · " + (pr.length ? pr.join(", ") : "no printers ticked");
-    $("pm-s-base").textContent = c.base === "pick" ? "Chosen per material" : "Printer's own preset for each material";
+    $("pm-s-base").textContent = (c.base === "pick" ? "Chosen per material" : "Printer's own preset for each material") + (c.sfx ? " · suffixes ignored" : "");
     var tk = [["colour", "colour"], ["temps", "temperatures"], ["dens", "density"], ["cost", "cost"]].filter(function (x) { return c.take[x[0]]; }).map(function (x) { return x[1]; });
     var sm = tk.length ? lst(tk) : "nothing";
     $("pm-s-sm").textContent = sm.charAt(0).toUpperCase() + sm.slice(1) + (c.extra_map ? " · extra fields" : "");
@@ -9874,7 +9899,7 @@ PRESET_JS = r"""
   function draw(d, full) {
     I = d; C = d.cfg;
     if (full) {
-      $("pm-on").checked = C.on; setRadio("pm-per", C.per); $("pm-name").value = C.name || PN; setRadio("pm-base", C.base); $("pm-extra").checked = !!C.extra_map; $("pm-tune").checked = C.tune.on;
+      $("pm-on").checked = C.on; setRadio("pm-per", C.per); $("pm-name").value = C.name || PN; setRadio("pm-base", C.base); $("pm-sfx").checked = !!C.sfx; $("pm-extra").checked = !!C.extra_map; $("pm-tune").checked = C.tune.on;
       document.querySelectorAll("#pm-card [data-take]").forEach(function (x) { x.checked = C.take[x.dataset.take] !== false; });
       document.querySelectorAll("#pm-card [data-tk]").forEach(function (x) { x.checked = !!C.tune.keys[x.dataset.tk]; });
       var sy = C.sync || {};
