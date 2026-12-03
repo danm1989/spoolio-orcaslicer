@@ -53,6 +53,7 @@ DEFAULT_SPOOLMAN_URL = "http://raspberrypi:7912"
 LOW_DEFAULT = 100  # grams
 
 FEEDBACK_URL = "https://github.com/danm1989/spoolio-orcaslicer/issues"
+TRANSLATE_URL = "https://github.com/danm1989/spoolio-orcaslicer/tree/main/lang"
 RELEASE_API = "https://api.github.com/repos/danm1989/spoolio-orcaslicer/releases/latest"
 
 # webbrowser can only open a URL; it can't use the browser's default search engine.
@@ -332,7 +333,60 @@ def parse_look(value: object, legacy: dict | None = None) -> dict:
     out["show"] = {k: parse_flag(s.get(k), default=k != "loc") for k in SHOW}
     out["motion"] = parse_flag(v.get("motion"), default=False)
     out["cb"] = parse_flag(v.get("cb"), default=False)
+    lang = v.get("lang")
+    out["lang"] = lang if isinstance(lang, str) and re.fullmatch(r"orca|[a-z]{2,3}(_[A-Za-z]{2,4})?", lang) else "en"
     return out
+
+
+# Filled in by scripts/build.py from lang/*.json; a source checkout reads lang/ directly.
+LANGS: dict = {}
+
+
+def langs() -> dict:
+    """English text -> translation, per language code. Files in <data>/spoolio/lang add to them."""
+    out = dict(LANGS)
+    dirs = [DATA_DIR / "lang"]
+    if not out:
+        dirs.insert(0, PLUGIN_DIR.parent.parent / "lang")
+    for d in dirs:
+        for f in sorted(d.glob("*.json")) if d.is_dir() else ():
+            try:
+                m = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                log.warning("Skipped translation %s: %s", f, exc)
+                continue
+            if isinstance(m, dict):
+                out[f.stem] = {**out.get(f.stem, {}), **{k: v for k, v in m.items() if isinstance(v, str) or k == "_meta"}}
+    return out
+
+
+def orca_lang() -> str:
+    try:
+        t = (DATA_DIR.parent / "OrcaSlicer.conf").read_text(encoding="utf-8")
+        v = json.loads("\n".join(x for x in t.splitlines() if not x.startswith("#")))["app"]["language"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    return v if isinstance(v, str) else ""
+
+
+def i18n(code: str) -> dict:
+    """What the page needs to translate itself and fill the Language card."""
+    all_ = langs()
+    en = [k for k in all_.get("en", {}) if k != "_meta"]
+    o = orca_lang()
+    orca = next((c for c in (o, o.split("_")[0]) if c and c in all_ and c != "en"), "en")
+    info, maps = [], {}
+    for c, m in sorted(all_.items()):
+        if c == "en":
+            continue
+        meta = m.get("_meta") if isinstance(m.get("_meta"), dict) else {}
+        keys = [k for k, v in m.items() if k != "_meta" and v]
+        done = len(set(keys) & set(en)) if en else len(keys)
+        info.append({"code": c, "name": str(meta.get("name") or c), "en": str(meta.get("english") or ""),
+                     "by": str(meta.get("by") or ""), "ver": str(meta.get("spoolio") or ""),
+                     "done": done, "total": len(en), "pct": round(100 * done / len(en)) if en else 0})
+        maps[c] = {k: v for k, v in m.items() if k != "_meta" and v}
+    return {"cur": code, "orca": orca, "langs": info, "maps": maps}
 
 
 def plate_settings() -> tuple[bool, int]:
@@ -9110,6 +9164,35 @@ LOOK_SIZES = [(90, "Small"), (100, "Default"), (110, "Large"), (120, "Extra Larg
 
 LOOK_CSS = """
   html.apf * { font-family: var(--apf) !important; }
+  #view-settings .lg-dd { position: relative; max-width: 360px; }
+  #view-settings .lg-btn { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--orca-border); border-radius: 8px; background: var(--orca-bg); color: var(--orca-fg); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
+  #view-settings .lg-btn:hover { border-color: color-mix(in srgb, var(--orca-accent) 50%, var(--orca-border) 50%); }
+  #view-settings .lg-c { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 700; flex: none; background: color-mix(in srgb, var(--orca-accent) 22%, transparent); color: var(--orca-accent); }
+  #view-settings .lg-btn b { font-weight: 600; }
+  #view-settings .lg-btn .lg-s { color: var(--orca-muted); }
+  #view-settings .lg-ch { margin-left: auto; color: var(--orca-muted); }
+  #view-settings .lg-menu { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 6px); background: var(--sp-card, var(--orca-bg)); border: 1px solid var(--orca-border); border-radius: 10px; padding: 6px; box-shadow: 0 12px 28px rgba(0,0,0,.45); max-height: 360px; overflow: auto; }
+  #view-settings .lg-o { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+  #view-settings .lg-o:hover { background: color-mix(in srgb, var(--orca-accent) 16%, transparent); }
+  #view-settings .lg-o .ok { color: var(--orca-accent); width: 14px; flex: none; }
+  #view-settings .lg-t { flex: 1; display: flex; flex-direction: column; }
+  #view-settings .lg-t .lg-s { font-size: 11px; color: var(--orca-muted); }
+  #view-settings .lg-p { font-size: 11px; color: var(--orca-muted); min-width: 34px; text-align: right; }
+  #view-settings .lg-p.part { color: #e0a030; }
+  #view-settings .lg-sep { height: 1px; background: var(--orca-border); margin: 5px 4px; }
+  #view-settings .lg-st { border: 1px solid var(--orca-border); border-radius: 10px; padding: 12px 14px; background: var(--orca-bg); }
+  #view-settings .lg-st > .lg-s { font-size: 12px; color: var(--orca-muted); }
+  #view-settings .lg-h { display: flex; justify-content: space-between; font-size: 13px; }
+  #view-settings .lg-h b { font-weight: 600; }
+  #view-settings .lg-bar { height: 6px; border-radius: 3px; background: var(--orca-border); margin: 9px 0 7px; overflow: hidden; }
+  #view-settings .lg-bar i { display: block; height: 100%; background: var(--orca-accent); }
+  #view-settings .lg-f { display: flex; justify-content: space-between; align-items: center; font-size: 12px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--orca-border); }
+  #view-settings .lg-s + .lg-f { margin-top: 10px; }
+  #view-settings .lg-f span { color: var(--orca-muted); }
+  #view-settings .lg-f b { font-weight: 600; }
+  #view-settings .lg-f code { font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--orca-border); background: var(--sp-card, var(--orca-bg)); }
+  #view-settings .lg-help { margin-top: 10px; padding: 7px 12px; border: 1px solid var(--orca-border); border-radius: 6px; font: inherit; font-size: 12px; color: var(--orca-fg); background: transparent; cursor: pointer; }
+  #view-settings .lg-help:hover { border-color: var(--orca-accent); }
   #view-settings .ap-pane { display: none; }
   #view-settings.ap-on > .srow { display: none; }
   #view-settings.ap-on > .ap-pane { display: block; }
@@ -9279,6 +9362,14 @@ def look_html() -> str:
     seg = "".join(f'<label><input type="radio" name="ap-size" value="{v}">{n}</label>' for v, n in LOOK_SIZES)
     row = "".join(f'<span data-z="{v}"><i style="font-size:{round(13 * v / 100)}px">Aa</i>{v}%</span>' for v, _ in LOOK_SIZES)
     return (
+        '<div class="srow ap-pane" id="lg-card"><h3><span class="emoji">🗣️</span>Choose a Language</h3><div class="srow-body"><div class="srow-l">'
+        '<div class="field-label">Show Spoolio In:</div><div class="lg-dd" id="lg-dd"><button type="button" class="lg-btn" id="lg-btn" aria-haspopup="listbox"></button>'
+        '<div class="lg-menu" id="lg-menu" role="listbox" hidden></div></div>'
+        '<div class="hint" style="margin-top:10px">Missing words are shown in English. Spool names and other Spoolman data stay as you typed them.</div>'
+        '</div><div class="srow-r"><div class="label">Translation</div><div id="lg-info"></div>'
+        '<button type="button" class="lg-help" id="lg-help">Help Translate Spoolio ↗</button>'
+        '<div class="hint" style="margin-top:8px" id="lg-hint">Spot a mistake? Translations are simple files that anyone can improve on GitHub.</div>'
+        '</div></div></div>'
         '<div class="srow ap-pane"><h3><span class="emoji">🔤</span>Configure Font</h3><div class="srow-body"><div class="srow-l">'
         f'<div class="field-label">Choose the Font for the Spoolio Tab:</div><div class="fo-list" id="fo-list">{fo}</div>'
         '<div class="hint">Each option only uses fonts that come with Windows, macOS and Linux, so nothing is downloaded. '
@@ -9309,7 +9400,7 @@ LOOK_JS = r"""
     ["card", "Cards", "Spools and panels"], ["border", "Borders", "Edges and lines"], ["fg", "Text", "Main text"], ["muted", "Muted Text", "Helper text"]];
   var cp = function (o) { return JSON.parse(JSON.stringify(o)); }, cur = cp(saved);
   var DEF = { font: "def", size: 100, theme: "dark", custom: cp(P.dark), density: "comfy", cols: saved.cols, swatch: "circle",
-    show: { tag: true, mat: true, hex: true, dia: true, loc: false, rfid: true, cart: true }, units: "g", wfmt: "both", motion: false, cb: false };
+    show: { tag: true, mat: true, hex: true, dia: true, loc: false, rfid: true, cart: true }, units: "g", wfmt: "both", motion: false, cb: false, lang: "en" };
   var $ = function (s) { return document.querySelector(s); }, $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
   var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
   function hx(h) { h = h.replace("#", ""); return [0, 2, 4].map(function (i) { return parseInt(h.substr(i, 2), 16); }); }
@@ -9336,6 +9427,7 @@ LOOK_JS = r"""
     r.classList.toggle("apf", !!css && a.font !== "def");
     r.style.zoom = a.size === 100 ? "" : a.size / 100;
     if (window.__spoolioRelook) window.__spoolioRelook(a);
+    if (window.__spoolioLang) window.__spoolioLang(a.lang);
   }
 
   function wt(g) {
@@ -9408,7 +9500,7 @@ LOOK_JS = r"""
         '<div class="hint ap-all"><button class="ap-reset" id="ap-all">Reset All Appearance Settings</button></div>' +
       '</div><div class="srow-r"><div class="label">Preview</div><div class="tp"><div class="tp-chips"><span class="tp-chip ok">Enough Filament</span><span class="tp-chip warn">Running Short</span><span class="tp-chip bad">Low Stock</span></div>' +
         '<div class="tp-ok"><i></i>Live Link Connected</div><div class="tp-anim"></div></div></div></div></div>';
-    var vs = $("#view-settings"), fp = $$("#view-settings > .ap-pane")[0], ft = $("#view-settings > .footer");
+    var vs = $("#view-settings"), fp = $$("#view-settings > .ap-pane:not(#lg-card)")[0], ft = $("#view-settings > .footer");
     var d = document.createElement("div");
     d.innerHTML = h; while (d.firstChild) vs.insertBefore(d.firstChild, fp);
     d.innerHTML = h2; while (d.firstChild) vs.insertBefore(d.firstChild, ft);
@@ -9450,7 +9542,34 @@ LOOK_JS = r"""
       return card(s[0], "Bambu Lab", s[1], s[2], s[3], sub("PLA", s[1].toUpperCase(), "1.75mm", "AMS 1"), i);
     }).join("");
   }
+  var I = window.__spoolioI18n || { langs: [], orca: "en" };
+  function lgFind(c) { return I.langs.filter(function (l) { return l.code === c; })[0]; }
+  function lgRow(c) {
+    if (c === "orca") { var o = lgFind(I.orca); return { code: c, name: "Match OrcaSlicer", sub: "OrcaSlicer is set to " + (o ? o.name : "English"), badge: "◐" }; }
+    if (c === "en") return { code: c, name: "English", sub: "", badge: "EN" };
+    var l = lgFind(c); return l ? { code: c, name: l.name, sub: l.en, badge: c.split("_")[0].toUpperCase(), pct: l.pct } : null;
+  }
+  function lang() {
+    var r = lgRow(cur.lang) || lgRow("en"), no = function (c) { return c === "orca" ? "" : ' translate="no"'; };
+    $("#lg-btn").innerHTML = '<span class="lg-c">' + esc(r.badge) + '</span><b' + no(r.code) + '>' + esc(r.name) + '</b>' +
+      (r.sub && r.code !== "orca" ? '<span class="lg-s" translate="no">' + esc(r.sub) + '</span>' : "") + '<span class="lg-ch">▾</span>';
+    $("#lg-menu").innerHTML = ["orca", "en"].concat(I.langs.map(function (l) { return l.code; })).map(function (c, i) {
+      var x = lgRow(c);
+      return (i === 2 ? '<div class="lg-sep"></div>' : "") + '<div class="lg-o' + (c === cur.lang ? " on" : "") + '" role="option" data-lg="' + esc(c) + '"><span class="ok">' + (c === cur.lang ? "✓" : "") + '</span>' +
+        '<span class="lg-t"><span' + no(c) + '>' + esc(x.name) + '</span>' + (x.sub ? '<span class="lg-s"' + no(c) + '>' + esc(x.sub) + '</span>' : "") + '</span>' +
+        (x.pct !== undefined ? '<span class="lg-p' + (x.pct < 100 ? " part" : "") + '">' + x.pct + '%</span>' : "") + '</div>';
+    }).join("");
+    var l = lgFind(cur.lang === "orca" ? I.orca : cur.lang);
+    $("#lg-info").innerHTML = !l ? '<div class="lg-st"><div class="lg-s">English is built into Spoolio. Other languages come from translation files written by the community.</div></div>' :
+      '<div class="lg-st"><div class="lg-h"><b translate="no">' + esc(l.name) + '</b><span>' + l.pct + '%</span></div><div class="lg-bar"><i style="width:' + l.pct + '%"></i></div>' +
+      '<div class="lg-s">' + l.done + ' of ' + l.total + ' texts translated</div>' +
+      '<div class="lg-f"><span>File</span><code translate="no">' + esc(l.code) + '.json</code></div>' +
+      (l.by ? '<div class="lg-f"><span>Translated By</span><b translate="no">' + esc(l.by) + '</b></div>' : "") +
+      (l.ver ? '<div class="lg-f"><span>For Spoolio</span><b translate="no">' + esc(l.ver) + '</b></div>' : "") + '</div>';
+    $("#lg-hint").hidden = !l;
+  }
   function sync(src) {
+    lang();
     themes();
     $$("#th-grid .th").forEach(function (o) { o.classList.toggle("on", o.dataset.th === cur.theme); });
     $("#tb").style.display = cur.theme === "custom" ? "" : "none";
@@ -9492,11 +9611,15 @@ LOOK_JS = r"""
     if ((x = e.target.closest(".sw-o"))) { cur.swatch = x.dataset.sw; sync(); }
     if (id === "ap-reset") { cur.font = "def"; cur.size = 100; sync(); }
     if (id === "tb-reset") { cur.custom = cp(P.dark); sync(); }
-    if (id === "ap-all") { cur = cp(DEF); sync(); }
+    if (id === "ap-all") { var lg = cur.lang; cur = cp(DEF); cur.lang = lg; sync(); }
     if (id === "tb-copy") copy();
     if (id === "tb-paste") { $("#tb-pbox").hidden = false; $("#tb-code").value = ""; $("#tb-code").focus(); }
     if (id === "tb-apply") paste($("#tb-code").value);
+    if (e.target.closest("#lg-btn")) { $("#lg-menu").hidden = !$("#lg-menu").hidden; return; }
+    if ((x = e.target.closest("[data-lg]"))) { cur.lang = x.dataset.lg; $("#lg-menu").hidden = true; sync(); }
+    if (id === "lg-help") bridge.postMessage({ type: "translate" });
   });
+  document.addEventListener("click", function (e) { var m = $("#lg-menu"); if (m && !m.hidden && !e.target.closest("#lg-dd")) m.hidden = true; });
   vs.addEventListener("input", function (e) {
     var k = e.target.dataset.c || e.target.dataset.hx; if (!k) return;
     var v = e.target.value.trim(); if (v[0] !== "#") v = "#" + v;
@@ -9849,6 +9972,84 @@ PRESET_JS = r"""
 """
 
 
+# Translates the page in place: every text node, placeholder and tooltip is looked up by its
+# English text. Keys with {name} parts match text with anything in those places.
+I18N_JS = r"""
+(function () {
+  var D = window.__spoolioI18n, map = null, pats = [], seen = new WeakMap(), at = new WeakMap(), used = false;
+  var ATTR = ["placeholder", "title", "aria-label"], SKIP = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1 };
+  var rx = function (s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); };
+  function load(code) {
+    var c = code === "orca" ? D.orca : code;
+    map = D.maps[c] || null; pats = [];
+    if (map) { used = true; Object.keys(map).forEach(function (k) {
+      if (k.indexOf("{") < 0) return;
+      var names = [], re = rx(k).replace(/\\\{(\w+)\\\}/g, function (_, n) { names.push(n); return "(.+?)"; });
+      if (names.length) pats.push([new RegExp("^" + re + "$"), names, map[k]]);
+    }); }
+    document.documentElement.lang = map ? c.split("_")[0] : "en";
+  }
+  function tr(s) {
+    var k = s.trim().replace(/\s+/g, " ");
+    if (!map || !k) return s;
+    var v = map[k];
+    if (v === undefined) for (var i = 0; i < pats.length; i++) {
+      var m = pats[i][0].exec(k);
+      if (!m) continue;
+      var o = {}; pats[i][1].forEach(function (n, j) { o[n] = m[j + 1]; });
+      v = pats[i][2].replace(/\{(\w+)\}/g, function (a, n) { return n in o ? o[n] : a; });
+      break;
+    }
+    return v ? s.match(/^\s*/)[0] + v + s.match(/\s*$/)[0] : s;
+  }
+  function text(n) {
+    var r = seen.get(n), cur = n.nodeValue, orig = r && cur === r[1] ? r[0] : cur, out = tr(orig);
+    if (out === orig && !r) return;
+    seen.set(n, [orig, out]);
+    if (cur !== out) n.nodeValue = out;
+  }
+  function attrs(e) {
+    for (var i = 0; i < ATTR.length; i++) {
+      var a = ATTR[i];
+      if (!e.hasAttribute(a)) continue;
+      var m = at.get(e) || {}, cur = e.getAttribute(a), r = m[a], orig = r && cur === r[1] ? r[0] : cur, out = tr(orig);
+      if (out === orig && !r) continue;
+      m[a] = [orig, out]; at.set(e, m);
+      if (cur !== out) e.setAttribute(a, out);
+    }
+  }
+  var skip = function (e) { return SKIP[e.nodeName] || e.getAttribute("translate") === "no"; };
+  function walk(root, checked) {
+    var p = root.nodeType === 3 ? root.parentElement : root;
+    if (!p || (!checked && p.closest('[translate="no"], script, style, textarea'))) return;
+    if (root.nodeType === 3) return text(root);
+    if (root.nodeType !== 1) return;
+    attrs(root);
+    var w = document.createTreeWalker(root, 5, { acceptNode: function (n) { return n.nodeType === 1 && skip(n) ? 2 : 1; } }), n;
+    while ((n = w.nextNode())) n.nodeType === 3 ? text(n) : attrs(n);
+  }
+  new MutationObserver(function (ms) {
+    if (!used) return;
+    for (var i = 0; i < ms.length; i++) {
+      var m = ms[i];
+      if (m.type === "childList") for (var j = 0; j < m.addedNodes.length; j++) walk(m.addedNodes[j]);
+      else if (m.type === "characterData") walk(m.target);
+      else if (!m.target.closest('[translate="no"]')) attrs(m.target);
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTR });
+  window.__spoolioLang = function (code) {
+    var c = code === "orca" ? D.orca : code;
+    if (c === D.shown) return;
+    D.shown = c; load(code);
+    if (used && document.body) walk(document.body, true);
+  };
+  window.__spoolioT = tr;
+  D.shown = D.cur === "orca" ? D.orca : D.cur;
+  load(D.cur);
+})();
+"""
+
+
 def tab_html(initial_view: str, c: dict) -> str:
     """The spool list and Settings as two views of one page, under a shared header."""
     main_css, main_body, main_js = _split_page(main_html())
@@ -9899,6 +10100,8 @@ def tab_html(initial_view: str, c: dict) -> str:
     look_js = (LOOK_JS.replace("__FONTS__", json.dumps({k: css for k, _, _, _, css in LOOK_FONTS}))
                .replace("__THEMES__", json.dumps(THEMES))
                .replace("__LOOK__", json.dumps(c.get("appearance") or parse_look(None))))
+    look = c.get("appearance") or parse_look(None)
+    lang = json.dumps(i18n(look.get("lang", "en")), ensure_ascii=False).replace("</", "<\\/")
     set_tabs = ('<div class="tabs"><button data-st="general" class="on">General</button>'
                 '<button data-st="appearance">Appearance</button></div>')
     return f"""<!doctype html>
@@ -9906,6 +10109,7 @@ def tab_html(initial_view: str, c: dict) -> str:
 <head>
 <meta charset="utf-8">
 <link rel="icon" href="{LOGO_DATA_URI}">
+<script>window.__spoolioI18n = {lang};{I18N_JS}</script>
 <style>
   html, body {{ height: 100%; margin: 0; background: var(--orca-bg); overscroll-behavior-x: none; }}
   body {{ box-sizing: border-box; padding-top: 76px; color: var(--orca-fg); }}
@@ -10282,6 +10486,8 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
                          self._settings_post(presets_info(data.get("cfg")))))
         elif msg_type == "feedback":
             open_url(FEEDBACK_URL)
+        elif msg_type == "translate":
+            open_url(TRANSLATE_URL)
         elif msg_type == "check_update":
             if self._checking_update:
                 return
