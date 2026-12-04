@@ -808,5 +808,18 @@
  "You changed a Spoolio preset in OrcaSlicer. Save the changes to Spoolman so they come back at the next Spoolio sync.": "Du hast ein Spoolio-Profil in OrcaSlicer geändert. Speichere die Änderungen in Spoolman, damit sie bei der nächsten Spoolio-Synchronisierung erhalten bleiben.",
  "left": "übrig",
  "on the scale − {w} empty spool =": "auf der Waage − {w} Leerspule =",
- "OrcaSlicer is set to {l}": "OrcaSlicer ist auf {l} eingestellt"
+ "OrcaSlicer is set to {l}": "OrcaSlicer ist auf {l} eingestellt",
+ "Creality Print": "Creality Print",
+ "Live via Creality Print": "Live über Creality Print",
+ "+ CFS": "+ CFS",
+ "CFS": "CFS",
+ "Set in CFS Slot": "Im CFS-Fach gesetzt",
+ "CFS {n} · {m}": "CFS {n} · {m}",
+ "Printer reports {a}, this spool is {b}": "Drucker meldet {a}, diese Spule ist {b}",
+ "Printer reports {what}": "Drucker meldet {what}",
+ "Printer reports this slot empty": "Drucker meldet dieses Fach als leer",
+ "For Creality K1 and K2 printers on stock firmware. The address is on the printer's screen under Settings > Network. Spoolio only reads from the printer and never sends G-code. If your printer is rooted and runs Moonraker, choose Klipper (Moonraker) instead.": "Für Creality K1- und K2-Drucker mit Original-Firmware. Die Adresse steht am Druckerbildschirm unter Einstellungen > Netzwerk. Spoolio liest nur vom Drucker und sendet nie G-Code. Ist dein Drucker gerootet und läuft Moonraker, wähle stattdessen Klipper (Moonraker).",
+ "The CFS tells Spoolio what material and colour is in each slot, but not which Spoolman spool it is. Assign the spool in each slot here, and Spoolio books each slot's filament to it.": "Das CFS meldet Material und Farbe in jedem Fach, aber nicht, welche Spoolman-Spule es ist. Weise hier jedem Fach seine Spule zu, dann bucht Spoolio das Filament jedes Fachs darauf.",
+ "Assign the spool on the toolhead here. Spoolio books each finished print to it.": "Weise hier dem Druckkopf seine Spule zu. Spoolio bucht jeden fertigen Druck darauf.",
+ "The printer didn't answer. Is it a Creality K1 or K2 on stock firmware?": "Der Drucker hat nicht geantwortet. Ist es ein Creality K1 oder K2 mit Original-Firmware?"
 }

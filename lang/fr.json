@@ -808,5 +808,18 @@
  "You changed a Spoolio preset in OrcaSlicer. Save the changes to Spoolman so they come back at the next Spoolio sync.": "Vous avez modifié un préréglage Spoolio dans OrcaSlicer. Enregistrez les changements dans Spoolman pour qu'ils reviennent à la prochaine synchronisation Spoolio.",
  "left": "restant",
  "on the scale − {w} empty spool =": "sur la balance − {w} de bobine vide =",
- "OrcaSlicer is set to {l}": "OrcaSlicer est en {l}"
+ "OrcaSlicer is set to {l}": "OrcaSlicer est en {l}",
+ "Creality Print": "Creality Print",
+ "Live via Creality Print": "En direct via Creality Print",
+ "+ CFS": "+ CFS",
+ "CFS": "CFS",
+ "Set in CFS Slot": "Défini dans l'emplacement CFS",
+ "CFS {n} · {m}": "CFS {n} · {m}",
+ "Printer reports {a}, this spool is {b}": "L'imprimante indique {a}, cette bobine est {b}",
+ "Printer reports {what}": "L'imprimante indique {what}",
+ "Printer reports this slot empty": "L'imprimante indique cet emplacement vide",
+ "For Creality K1 and K2 printers on stock firmware. The address is on the printer's screen under Settings > Network. Spoolio only reads from the printer and never sends G-code. If your printer is rooted and runs Moonraker, choose Klipper (Moonraker) instead.": "Pour les imprimantes Creality K1 et K2 avec le firmware d'origine. L'adresse se trouve sur l'écran de l'imprimante, dans Paramètres > Réseau. Spoolio ne fait que lire l'imprimante et n'envoie jamais de G-code. Si votre imprimante est rootée et utilise Moonraker, choisissez plutôt Klipper (Moonraker).",
+ "The CFS tells Spoolio what material and colour is in each slot, but not which Spoolman spool it is. Assign the spool in each slot here, and Spoolio books each slot's filament to it.": "Le CFS indique le matériau et la couleur de chaque emplacement, mais pas de quelle bobine Spoolman il s'agit. Attribuez ici la bobine de chaque emplacement, et Spoolio y comptabilise son filament.",
+ "Assign the spool on the toolhead here. Spoolio books each finished print to it.": "Attribuez ici la bobine de la tête. Spoolio y comptabilise chaque impression terminée.",
+ "The printer didn't answer. Is it a Creality K1 or K2 on stock firmware?": "L'imprimante n'a pas répondu. Est-ce une Creality K1 ou K2 avec le firmware d'origine ?"
 }

@@ -15,6 +15,7 @@
 
 import base64
 import ftplib
+import hashlib
 import html
 import http.client
 import json
@@ -817,7 +818,8 @@ def load_spools() -> dict:
 
 PRINTER_SLOTS = {"ams": 4, "ht": 1, "ext": 1}
 KLIPPER_SLOTS = {"mmu": 16, "tool": 8}
-NET = ("klipper", "prusalink", "octoprint")
+NET = ("klipper", "prusalink", "octoprint", "creality")
+KEYLESS = ("klipper", "creality")
 
 
 def parse_printers(value: object) -> list[dict]:
@@ -877,7 +879,7 @@ def save_printers(value: object) -> None:
 def printer_state() -> dict:
     codes = read_codes()
     printers = [dict(p, has_code=bool(codes.get(_code_key(p["id"])))) for p in printers_cfg()]
-    live = any(p["ip"] and (p["has_code"] or p["type"] == "klipper") for p in printers)
+    live = any(p["ip"] and (p["has_code"] or p["type"] in KEYLESS) for p in printers)
     return {"printers": printers, "live_ok": live, "usage": usage_state(), "progress": progress_settings(),
             "stats": stats_settings()}
 
@@ -1114,6 +1116,9 @@ def live_snapshot() -> dict:
                 units = [{"id": "mmu", "kind": "mmu", "trays": [dict(_live_tray(i, g), spool_id=g["spool_id"],
                                                                      empty=g["empty"] and not g["spool_id"])
                                                                 for i, g in enumerate(gates)]}] if gates else []
+                if state.get("cfs"):
+                    units.append({"id": "cfs", "kind": "cfs", "trays": [dict(_live_tray(i, g), empty=g["empty"])
+                                                                        for i, g in enumerate(state["cfs"])]})
                 printers.append({"id": dev_id, "link": state.get("link", ""), "name": state["name"], "kind": "net",
                                  "age": round(time.time() - state["time"]), "units": units, "ext": None,
                                  "active_spool": state.get("active"), "books": bool(state.get("books")),
@@ -1329,7 +1334,7 @@ def _local_sync() -> bool:
         wanted = {}
         for printer in printers_cfg():
             code = codes.get(_code_key(printer["id"]), "")
-            if printer.get("ip") and (code or printer["type"] == "klipper"):
+            if printer.get("ip") and (code or printer["type"] in KEYLESS):
                 wanted[printer["id"]] = {"ip": printer["ip"], "serial": printer["serial"], "code": code,
                                          "name": printer["name"], "type": printer["type"], "user": printer["user"]}
         for pid in list(_local):
@@ -1465,12 +1470,13 @@ def mr_apply(pid: str, link: dict, status: dict, extra: dict) -> None:
 
 def net_put(pid: str, link: dict, gs: str, pct: int, name: str, file: str, left: float | None, job: str,
             gates: list | None = None, active: int | None = None, books: bool = False, layer=None, layers=None,
-            tool: int = -1, gate: int = -1, stage: str | None = None, xmap: list | None = None) -> None:
+            tool: int = -1, gate: int = -1, stage: str | None = None, xmap: list | None = None,
+            cfs: list | None = None) -> None:
     """Merge one status from a non-Bambu printer into the live state."""
     with _live_lock:
         state = _live["printers"].setdefault(pid, {"name": link["name"], "units": {}, "ext": {}, "time": 0.0,
                                                   "link": pid, "kind": "net"})
-        state.update(time=time.time(), gates=gates, active=active, books=books, xmap=xmap)
+        state.update(time=time.time(), gates=gates, active=active, books=books, xmap=xmap, cfs=cfs)
         prog = state.setdefault("prog", {})
         was = prog.get("gcode_state")
         if gs != was:
@@ -1561,6 +1567,11 @@ def _mr_loaded(state: dict) -> list[dict]:
     units = {u["kind"]: u["slots"] for u in (cfg or {}).get("units", [])}
     if state.get("gates"):
         return [dict(g, key=i) for i, g in enumerate(state["gates"])]
+    if (cfg or {}).get("type") == "creality" and "mmu" in units:
+        # CFS slots: the printer says what is loaded, the spool comes from the slot's assignment.
+        rep = state.get("cfs") or []
+        return [dict({k: v for k, v in (rep[i] if i < len(rep) else {}).items() if k != "on"},
+                     key=i, cfs=i, spool_id=_int(s) if s else None) for i, s in enumerate(units["mmu"])]
     if "mmu" in units:
         return [{"key": i, "spool_id": _int(s) if s else None, "tools": [i]} for i, s in enumerate(units["mmu"])]
     heads = units.get("tool") or [None]
@@ -1783,9 +1794,296 @@ def op_test(host: str, code: str, user: str = "") -> dict:
     return {"ok": True, "text": f"OctoPrint {ver.get('server') or ''}".strip(), "books": books}
 
 
-NET_SESSIONS = {"klipper": mr_session, "prusalink": pl_session, "octoprint": op_session}
-NET_FETCH = {"klipper": mr_fetch_job, "prusalink": pl_fetch_job, "octoprint": op_fetch_job}
-NET_TESTS = {"klipper": mr_test, "prusalink": pl_test, "octoprint": op_test}
+CR_PORT = 9999
+CR_BEAT = 6.0
+CR_SILENT = 30.0
+CR_BOX = 20.0
+CR_MAX = 16 * 1024 * 1024
+CR_MODELS = {"F008": "K2 Plus", "F012": "K2 Pro", "F016": "K2 SE", "F021": "K2", "F022": "SPARKX i7",
+             "F001": "Ender-3 V3", "F002": "Ender-3 V3 Plus", "F005": "Ender-3 V3 KE", "F018": "Hi"}
+
+
+class CrSocket:
+    """A small WebSocket client for the port Creality Print uses (plain ws, text frames)."""
+
+    def __init__(self, host: str, timeout: float = TIMEOUT):
+        h = re.sub(r"^\w+://", "", host.strip()).split("/")[0]
+        h = re.sub(r":\d+$", "", h)
+        self.buf = b""
+        self.sock = socket.create_connection((h, CR_PORT), timeout=timeout)
+        try:
+            key = base64.b64encode(os.urandom(16)).decode()
+            self.sock.sendall((f"GET / HTTP/1.1\r\nHost: {h}:{CR_PORT}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                               f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+            while b"\r\n\r\n" not in self.buf:
+                self._more()
+                if len(self.buf) > 65536:
+                    raise ValueError("Not a WebSocket reply")
+            head, self.buf = self.buf.split(b"\r\n\r\n", 1)
+            want = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
+            lines = head.split(b"\r\n")
+            if b" 101" not in lines[0] or not any(x.lower().startswith(b"sec-websocket-accept:") and
+                                                   x.split(b":", 1)[1].strip() == want for x in lines[1:]):
+                raise ValueError("Not a Creality printer")
+        except BaseException:
+            self.sock.close()
+            raise
+
+    def _more(self) -> None:
+        chunk = self.sock.recv(65536)
+        if not chunk:
+            raise OSError("The printer closed the connection")
+        self.buf += chunk
+
+    def _need(self, n: int) -> None:
+        while len(self.buf) < n:
+            self._more()
+
+    def send(self, text: str | bytes, op: int = 1) -> None:
+        data = text.encode("utf-8") if isinstance(text, str) else text
+        n = len(data)
+        head = bytes([0x80 | op]) + (bytes([0x80 | n]) if n < 126 else
+                                     bytes([0xFE]) + struct.pack(">H", n) if n < 65536 else
+                                     bytes([0xFF]) + struct.pack(">Q", n))
+        mask = os.urandom(4)
+        self.sock.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+    def recv(self, wait: float) -> str | None:
+        """The next text message, or None when none comes within wait seconds."""
+        end = time.monotonic() + wait
+        parts: list[bytes] = []
+        while True:
+            self.sock.settimeout(max(0.05, end - time.monotonic()))
+            try:
+                self._need(2)
+                op, n = self.buf[0] & 0x0F, self.buf[1] & 0x7F
+                at = 2 + (2 if n == 126 else 8 if n == 127 else 0)
+                self._need(at)
+                if n == 126:
+                    n = struct.unpack(">H", self.buf[2:4])[0]
+                elif n == 127:
+                    n = struct.unpack(">Q", self.buf[2:10])[0]
+                masked = self.buf[1] & 0x80
+                if n > CR_MAX:
+                    raise ValueError("Message too large")
+                self._need(at + (4 if masked else 0) + n)
+            except (socket.timeout, TimeoutError):
+                return None
+            fin = self.buf[0] & 0x80
+            if masked:
+                key, at = self.buf[at:at + 4], at + 4
+                data = bytes(b ^ key[i % 4] for i, b in enumerate(self.buf[at:at + n]))
+            else:
+                data = self.buf[at:at + n]
+            self.buf = self.buf[at + n:]
+            if op == 8:
+                raise OSError("The printer closed the connection")
+            if op == 9:
+                self.send(data, 10)
+            elif op in (0, 1, 2):
+                parts.append(data)
+                if sum(len(p) for p in parts) > CR_MAX:
+                    raise ValueError("Message too large")
+                if fin:
+                    return b"".join(parts).decode("utf-8", "replace")
+            if time.monotonic() > end and not parts:
+                return None
+
+    def close(self) -> None:
+        try:
+            self.sock.sendall(bytes([0x88, 0x80]) + os.urandom(4))
+        except OSError:
+            pass
+        self.sock.close()
+
+
+def _cr_num(value: object) -> float | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        return None
+    return n if n == n and abs(n) != float("inf") else None
+
+
+def cr_read(ws: CrSocket, d: dict, wait: float) -> dict | None:
+    """Read one message into d; answers heartbeats. Returns the message, or None."""
+    msg = ws.recv(wait)
+    if msg is None or msg.strip() == "ok":
+        return None
+    try:
+        doc = json.loads(msg)
+    except ValueError:
+        return None
+    if not isinstance(doc, dict):
+        return None
+    if doc.get("ModeCode") == "heart_beat":
+        ws.send("ok")
+        return None
+    d.update({k: v for k, v in doc.items() if k not in ("retGcodeFileInfo2", "retGcodeFileInfo")})
+    return doc
+
+
+def cr_slots(d: dict) -> list[dict]:
+    """The CFS slots, four per box, in the order the printer numbers them (1A, 1B ...)."""
+    info = d.get("boxsInfo") if isinstance(d.get("boxsInfo"), dict) else {}
+    boxes = [b for b in info.get("materialBoxs") or [] if isinstance(b, dict)
+             and _cr_num(b.get("type")) == 0 and _cr_num(b.get("state")) == 1]
+    slots = []
+    for box in sorted(boxes, key=lambda b: _cr_num(b.get("id")) or 0):
+        mats = {int(_cr_num(m.get("id")) or 0): m for m in box.get("materials") or [] if isinstance(m, dict)}
+        for i in range(4):
+            m = mats.get(i) or {}
+            col = str(m.get("color") or "").lstrip("#")
+            col = _hex6(col[1:] if len(col) == 7 else col)
+            kind = str(m.get("type") or "").strip()
+            full = (_cr_num(m.get("state")) or 0) != 0 and bool(kind or col)
+            slots.append({"tray_type": kind if full else "", "tray_color": col if full else "",
+                          "tray_sub_brands": str(m.get("name") or "").strip() if full else "",
+                          "vendor": str(m.get("vendor") or "").strip() if full else "", "empty": not full,
+                          "on": full and _cr_num(m.get("selected")) == 1})
+    return slots
+
+
+def cfs_name(i: int) -> str:
+    return f"{i // 4 + 1}{'ABCD'[i % 4]}"
+
+
+def cr_state(d: dict, last: str) -> str:
+    """The print state from the printer's state number, as Spoolio names it for other printers."""
+    st = _cr_num(d.get("state"))
+    pct = _cr_num(d.get("printProgress") if d.get("printProgress") is not None else d.get("dProgress")) or 0
+    left = _cr_num(d.get("printLeftTime")) or 0
+    test = _cr_num(d.get("withSelfTest")) or 0
+    if not d.get("printFileName"):
+        return "IDLE"
+    if st in (1, 5) and not (pct >= 100 and left <= 0):
+        return "PAUSE" if st == 5 else "PREPARE" if 1 <= test <= 99 else "RUNNING"
+    if pct >= 100 or st == 2:
+        return "FINISH"
+    if st == 4:
+        return "FAILED"
+    if st == 9:
+        return "PREPARE"
+    # 0 and 7 also come mid-print and while a stop finishes, so they keep what the printer last said.
+    return last if last in LIVE_STATES or (pct > 0 and last != "IDLE") else "IDLE"
+
+
+def cr_apply(pid: str, link: dict, d: dict, run: dict) -> None:
+    gs = cr_state(d, run.get("gs", "IDLE"))
+    run["gs"] = gs
+    file = str(d.get("printFileName") or "")
+    pct = max(0, min(100, round(_cr_num(d.get("printProgress") if d.get("printProgress") is not None
+                                        else d.get("dProgress")) or 0)))
+    slots = cr_slots(d)
+    on = next((i for i, s in enumerate(slots) if s["on"]), -1)
+    layer, layers = _cr_num(d.get("layer")), _cr_num(d.get("TotalLayer"))
+    # No job id: the printer has none, so a print is known by its file.
+    net_put(pid, link, gs, pct, Path(file).stem, file, _cr_num(d.get("printLeftTime")), "",
+            layer=int(layer) if layer else None, layers=int(layers) if layers else None,
+            tool=0 if on < 0 else -1, gate=on, cfs=slots)
+
+
+def cr_session(pid: str, link: dict, stop: threading.Event) -> None:
+    """Listen to a Creality printer on its Creality Print port while the live link is wanted."""
+    ws = CrSocket(link["ip"])
+    try:
+        log.info("Live link to a Creality printer connected")
+        d: dict = {}
+        run: dict = {}
+        heard = beat = box = put = time.monotonic()
+        box -= CR_BOX
+        while _live_active() and not stop.is_set():
+            got = cr_read(ws, d, 1.0) is not None
+            now = time.monotonic()
+            if got:
+                heard = now
+            elif now - heard > CR_SILENT:
+                raise OSError("The printer stopped sending")
+            if now - beat > CR_BEAT:
+                beat = now
+                ws.send(json.dumps({"ModeCode": "heart_beat", "msg": time.strftime("%Y-%m-%dT%H:%M:%S")}))
+            if _cr_num(d.get("cfsConnect")) == 1 and now - box > CR_BOX:
+                box = now
+                ws.send(json.dumps({"method": "get", "params": {"boxsInfo": 1}}))
+            if d and (now - put >= _net_gap(pid) or got and cr_state(d, run.get("gs", "IDLE")) != run.get("gs")):
+                put = now
+                _live["links"][pid] = "live"
+                cr_apply(pid, link, d, run)
+    finally:
+        ws.close()
+
+
+def cr_items(entry: dict) -> list[dict] | None:
+    """Grams per filament from the printer's file list; None when it has none or can't be split."""
+    weights = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", str(entry.get("filamentWeight") or ""))]
+    colours = re.findall(r"#?([0-9A-Fa-f]{6})\b", str(entry.get("materialColors") or ""))
+    types = [x.strip() for x in re.split(r"[,;]", str(entry.get("material") or "")) if x.strip()]
+    if not weights or (len(weights) == 1 and len(colours) > 1):
+        return None
+    rows = []
+    for i, grams in enumerate(weights):
+        if grams > 0:
+            rows.append({"n": i + 1, "grams": round(grams, 2), "preset": "",
+                         "colour": colours[i].upper() if i < len(colours) else "",
+                         "material": types[i] if i < len(types) else types[0] if len(types) == 1 else ""})
+    return rows or None
+
+
+def cr_fetch_job(link: dict, job: dict) -> list[dict] | None:
+    file = job.get("file") or ""
+    if not file:
+        return None
+    ws = CrSocket(link["ip"])
+    try:
+        ws.send(json.dumps({"method": "get", "params": {"reqGcodeFile": 1}}))
+        end = time.monotonic() + 10
+        while time.monotonic() < end:
+            doc = cr_read(ws, {}, end - time.monotonic())
+            if doc and isinstance(doc.get("retGcodeFileInfo2"), list):
+                files = [e for e in doc["retGcodeFileInfo2"] if isinstance(e, dict)]
+                base = file.rsplit("/", 1)[-1]
+                entry = next((e for e in files if e.get("path") == file), None) or \
+                    next((e for e in files if e.get("name") == base), None)
+                if entry is None:
+                    log.info("The printer lists no details for %s", base)
+                    return None
+                return cr_items(entry)
+    finally:
+        ws.close()
+    return None
+
+
+def cr_test(host: str, code: str, user: str = "") -> dict:
+    try:
+        ws = CrSocket(host)
+    except (OSError, ValueError) as exc:
+        return {"ok": False, "text": f"Can't reach a Creality printer at {host} on port {CR_PORT} ({exc})"}
+    d: dict = {}
+    try:
+        ws.send(json.dumps({"method": "get", "params": {"boxsInfo": 1}}))
+        end = time.monotonic() + 4
+        while time.monotonic() < end and not ("model" in d and "boxsInfo" in d):
+            cr_read(ws, d, end - time.monotonic())
+    except (OSError, ValueError):
+        pass
+    finally:
+        ws.close()
+    if not d:
+        return {"ok": False, "text": "The printer didn't answer. Is it a Creality K1 or K2 on stock firmware?"}
+    model = str(d.get("model") or "").strip()
+    name = CR_MODELS.get(model, model.replace("CR-", "")) or "Creality printer"
+    ver = re.search(r"SW Ver:\s*([\w.\-]+)", str(d.get("modelVersion") or ""))
+    slots = cr_slots(d)
+    cfs = f"CFS, {len(slots)} slots" if slots else "No CFS"
+    return {"ok": True, "text": " · ".join(x for x in (name, f"Firmware {ver.group(1)}" if ver else "", cfs) if x),
+            "cfs": len(slots)}
+
+
+NET_SESSIONS = {"klipper": mr_session, "prusalink": pl_session, "octoprint": op_session, "creality": cr_session}
+NET_FETCH = {"klipper": mr_fetch_job, "prusalink": pl_fetch_job, "octoprint": op_fetch_job, "creality": cr_fetch_job}
+NET_TESTS = {"klipper": mr_test, "prusalink": pl_test, "octoprint": op_test, "creality": cr_test}
 
 
 USAGE_FILE = DATA_DIR / "usage.json"
@@ -1883,7 +2181,7 @@ def match_spool(tray: dict | None, spools: list[dict]) -> dict | None:
     """The one spool whose RFID tag matches the tray, else None."""
     if not tray:
         return None
-    if "tools" in tray:
+    if "tools" in tray or "cfs" in tray:
         found = [sp for sp in spools if not sp.get("archived") and _int(sp.get("id")) == tray.get("spool_id")]
         return found[0] if found else None
     uids = _tag_ids([tray.get("tag_uid"), tray.get("tray_uuid")])
@@ -1930,6 +2228,11 @@ def _fits(item: dict, tray: dict) -> bool:
 def run_tray(run: dict, item: dict, count: int) -> dict | None:
     """The tray a filament slot printed from: the trays seen feeding the print come first."""
     trays = run.get("trays") or []
+    if any("cfs" in tr for tr in trays):
+        # The CFS says what each slot holds, so a filament goes to the one slot that fits it.
+        fit = [tr for tr in trays if not tr.get("empty") and _fits(item, tr)]
+        pos = trays[item["n"] - 1] if 0 < item["n"] <= len(trays) else None
+        return fit[0] if len(fit) == 1 else pos if pos is not None and (not fit or pos in fit) else None
     if any("tools" in tr for tr in trays):
         return next((tr for tr in trays if item["n"] - 1 in tr.get("tools", [])), None)
     keyed = {tr["key"]: tr for tr in trays if "key" in tr}
@@ -2372,8 +2675,10 @@ def usage_finish(run: dict, dev_id: str = "") -> None:
         grams = round(item["grams"] * share, 1)
         if grams <= 0:
             continue
-        how = ("tool" if tray.get("head") else "gate") if tray and "tools" in tray else "rfid"
-        where = (f"T{item['n'] - 1}" if tray.get("head") else f"Gate {tray['key']}") if how != "rfid" else \
+        how = "cfs" if tray and "cfs" in tray else \
+            ("tool" if tray.get("head") else "gate") if tray and "tools" in tray else "rfid"
+        where = f"CFS {cfs_name(tray['cfs'])}" if how == "cfs" else \
+            (f"T{item['n'] - 1}" if tray.get("head") else f"Gate {tray['key']}") if how != "rfid" else \
             (f"T{item['n'] - 1}" if run.get("net") else "")
         rows.append({"slot": item["n"], "grams": grams, "preset": item["preset"], "material": item["material"],
                      "colour": item["colour"], "spool": spool["id"] if spool else None,
@@ -4892,7 +5197,8 @@ def heads_fill(slots: list[dict], preset: str, pid: str = "") -> dict | None:
     _sliced.update(preset=preset, slots=slots)
     cfg = printers_cfg()
     was = json.dumps(cfg)
-    net = [p for p in cfg if p["type"] in NET and p["units"]]
+    net = [p for p in cfg if p["type"] in NET and p["units"] and
+           not (p["type"] == "creality" and any(u["kind"] == "mmu" for u in p["units"]))]
     if not net or not preset or not slots or slots[0].get("ams"):
         return None
     if pid:
@@ -5351,6 +5657,10 @@ MAIN_PAGE = """
   .pnote { padding: 8px; font-size: 12px; color: var(--orca-muted); }
   .ams-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px 10px; margin-top: 20px; }
   .ams-cell { position: relative; display: flex; }
+  .ams-cell.cfs { flex-direction: column; }
+  .cfs-said { display: flex; align-items: center; gap: 6px; padding: 5px 4px 0; font-size: 11px; color: var(--orca-muted); }
+  .cfs-said .d { width: 9px; height: 9px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
+  .cfs-said.off { color: #e0a040; }
   .ams-cell .spool-card { flex: 1; margin: 0; box-sizing: border-box; min-width: 0; }
   .ams-n { position: absolute; top: -10px; right: 10px; z-index: 2; min-width: 18px; height: 18px; line-height: 18px; text-align: center; border-radius: 9px; background: var(--orca-accent); color: var(--orca-accent-fg); font-size: 11px; font-weight: 800; }
   .ams-empty { border-style: dashed; opacity: 0.7; }
@@ -5627,7 +5937,12 @@ MAIN_PAGE = """
     const KINDS = { ams: 4, ht: 1, ext: 1, mmu: 4, tool: 1 };
     const RANK = { ams: 0, ht: 1, ext: 2, mmu: 3, tool: 4 };
     const GROW = { mmu: 16, tool: 8 };
-    const NET = { klipper: "Moonraker", prusalink: "PrusaLink", octoprint: "OctoPrint" };
+    const NET = { klipper: "Moonraker", prusalink: "PrusaLink", octoprint: "OctoPrint", creality: "Creality Print" };
+    const CFS = function (i) { return (Math.floor(i / 4) + 1) + "ABCD"[i % 4]; };
+    const sameMat = function (a, b) {
+      a = String(a).toUpperCase().replace(/[^A-Z0-9]/g, ""); b = String(b).toUpperCase().replace(/[^A-Z0-9]/g, "");
+      return a.indexOf(b) === 0 || b.indexOf(a) === 0;
+    };
     let heads = null;
     let tests = {};
     try { const t = localStorage.getItem("spoolio.tab"); if (t === "printer" || t === "stats") tab = t; } catch (err) {}
@@ -5672,6 +5987,24 @@ MAIN_PAGE = """
       return "conic-gradient(" + cs.map(function (c, i) {
         return c + " " + i * step + "deg " + (i + 1) * step + "deg";
       }).join(", ") + ")";
+    }
+
+    function cfsSize() {
+      // A Creality printer with a CFS gets a CFS unit with a slot for each one the printer reports.
+      let grew = false;
+      cfg.forEach(function (p) {
+        if (p.type !== "creality" || (liveData.links || {})[p.id] !== "live") return;
+        const lv = liveByLink(p.id);
+        const cu = lv && lv.units.find(function (x) { return x.kind === "cfs"; });
+        if (!cu || !cu.trays.length) return;
+        let u = p.units.find(function (x) { return x.kind === "mmu"; });
+        if (!u) {
+          u = { kind: "mmu", slots: [] };
+          p.units = p.units.filter(function (x) { return x.kind !== "tool" || x.slots.some(Boolean); }).concat([u]);
+        }
+        while (u.slots.length < Math.min(cu.trays.length, GROW.mmu)) { u.slots.push(null); grew = true; }
+      });
+      return grew;
     }
 
     function savePrinters() {
@@ -5749,7 +6082,7 @@ MAIN_PAGE = """
         who = esc(r.label) + '<span class="u-chip">Booked ' + usageGrams(r.grams) + '</span>';
       } else if (r.spool) {
         who = esc(r.label) + (r.how === "rfid" ? '<span class="u-chip">Matched by RFID</span>' :
-          r.how === "gate" ? '<span class="u-chip">Matched by Gate</span>' : r.how === "tool" ? '<span class="u-chip">Set on Toolhead</span>' : "");
+          r.how === "gate" ? '<span class="u-chip">Matched by Gate</span>' : r.how === "tool" ? '<span class="u-chip">Set on Toolhead</span>' : r.how === "cfs" ? '<span class="u-chip">Set in CFS Slot</span>' : "");
       } else {
         who = '<select data-usage="spool">' + spoolOptions(r).replace('value="' + esc(edit.spool || "") + '"', 'value="' + esc(edit.spool || "") + '" selected') + '</select>' +
           '<span class="u-chip warn">Not Identified</span>';
@@ -5957,7 +6290,7 @@ MAIN_PAGE = """
             (kl.books ? '<span class="kchip" title="The printer is linked to Spoolman and books usage itself">Printer Books Usage</span>' : "");
         }
         if (ks === "auth") return NET[p.type] + (p.type === "prusalink" ? " refused the password" : " refused the API key");
-        if (ks === "unreachable") return "Can't reach " + esc(p.ip) + " - is " + NET[p.type] + " running?";
+        if (ks === "unreachable") return "Can't reach " + esc(p.ip) + (p.type === "creality" ? " - is the printer on?" : " - is " + NET[p.type] + " running?");
         return "Connecting to " + esc(p.ip) + "...";
       }
       if (!p.ip || !p.has_code) return "";
@@ -5975,7 +6308,7 @@ MAIN_PAGE = """
 
     function linkForm(p) {
       const t = p.draft || p.type || "bambu";
-      const seg = '<div class="lseg"><span>Printer Type</span><div class="kseg">' + [["bambu", "Bambu Lab"], ["klipper", "Klipper (Moonraker)"], ["prusalink", "PrusaLink"], ["octoprint", "OctoPrint"]].map(function (x) {
+      const seg = '<div class="lseg"><span>Printer Type</span><div class="kseg">' + [["bambu", "Bambu Lab"], ["klipper", "Klipper (Moonraker)"], ["prusalink", "PrusaLink"], ["octoprint", "OctoPrint"], ["creality", "Creality Print"]].map(function (x) {
         return '<button class="' + (t === x[0] ? "on" : "") + '" data-act="link-type" data-t="' + x[0] + '" data-p="' + esc(p.id) + '">' + x[1] + '</button>';
       }).join("") + '</div></div>';
       const bar = '<div class="bar"><button class="sbtn" data-act="link-save" data-p="' + esc(p.id) + '">Save</button>' +
@@ -6001,6 +6334,12 @@ MAIN_PAGE = """
           '<label>API Key<input data-f="code" type="password" autocomplete="off" placeholder="' + (saved || "Settings > Application Keys") + '"></label>' +
           bar + test + note("Make an application key for Spoolio in OctoPrint under Settings > Application Keys. Spoolio only reads from OctoPrint and never sends G-code. " +
           "If an OctoPrint Spoolman plugin is installed, it may book usage itself, so check before booking a print in Spoolio.") + '</div>';
+      }
+      if (t === "creality") {
+        return '<div class="linkform" data-t="creality">' + seg +
+          '<label>Printer Address<input data-f="ip" value="' + esc(ip) + '" placeholder="192.168.1.80" autocomplete="off"></label>' +
+          bar + test + note("For Creality K1 and K2 printers on stock firmware. The address is on the printer&#39;s screen under Settings > Network. " +
+          "Spoolio only reads from the printer and never sends G-code. If your printer is rooted and runs Moonraker, choose Klipper (Moonraker) instead.") + '</div>';
       }
       if (t === "klipper") {
         return '<div class="linkform" data-t="klipper">' + seg +
@@ -6088,7 +6427,7 @@ MAIN_PAGE = """
       const n = same.indexOf(u) + 1;
       if (u.kind === "ams") return "AMS " + n;
       if (u.kind === "ht") return same.length > 1 ? "AMS HT " + n : "AMS HT";
-      if (u.kind === "mmu") return "MMU";
+      if (u.kind === "mmu") return p.type === "creality" ? "CFS" : "MMU";
       if (u.kind === "tool") return u.slots.length > 1 ? "Toolheads" : "Toolhead";
       return "External Spool";
     }
@@ -6110,10 +6449,22 @@ MAIN_PAGE = """
       }
       const x = id ? '<button class="ams-x" data-act="clear"' + where + ' title="Remove from slot">✕</button>' : "";
       const open = picking && picking.p === p.id && picking.u === ui && picking.s === si && !id;
-      const n = u.kind === "ext" ? "E" : u.kind === "tool" ? "T" + si : u.kind === "mmu" ? si : si + 1;
+      const cr = p.type === "creality" && u.kind === "mmu";
+      const n = u.kind === "ext" ? "E" : u.kind === "tool" ? "T" + si : cr ? CFS(si) : u.kind === "mmu" ? si : si + 1;
       const on = act && act.unit === u.kind && act.slot === si;
-      return '<div class="ams-cell' + (on ? " active" : "") + '"' + (auto ? ' title="The active spool in Moonraker"' : "") + '><div class="ams-n">' + n + '</div>' +
-        x + card + (open ? pickerHtml() : "") + '</div>';
+      let said = "";
+      const cu = cr && lv && (liveData.links || {})[p.id] === "live" ? lv.units.find(function (x) { return x.kind === "cfs"; }) : null;
+      const g = cu && cu.trays[si];
+      if (g && !g.empty) {
+        const mat = s ? String((s.filament || {}).material || "") : "";
+        const off = !!(mat && g.type && !sameMat(mat, g.type));
+        said = '<div class="cfs-said' + (off ? " off" : "") + '"><span class="d" style="background:#' + esc(g.colour || "888888") + '"></span><span>' +
+          (off ? "Printer reports " + esc(g.type) + ", this spool is " + esc(mat) : "Printer reports " + esc([g.type, g.name].filter(Boolean).join(" \u00b7 "))) + '</span></div>';
+      } else if (g) {
+        said = '<div class="cfs-said"><span>Printer reports this slot empty</span></div>';
+      }
+      return '<div class="ams-cell' + (on ? " active" : "") + (cr ? " cfs" : "") + '"' + (auto ? ' title="The active spool in Moonraker"' : "") + '><div class="ams-n">' + n + '</div>' +
+        x + card + said + (open ? pickerHtml() : "") + '</div>';
     }
 
     function takenIds() {
@@ -6191,7 +6542,7 @@ MAIN_PAGE = """
       let used = 0;
       const kl = !!NET[p.type];
       const klv = kl && (liveData.links || {})[p.id] === "live" ? liveByLink(p.id) : null;
-      const hh = klv ? liveMmu(klv, activeTray(klv)) : "";
+      const hh = klv && p.type !== "creality" ? liveMmu(klv, activeTray(klv)) : "";
       const units = p.units.map(function (u, ui) {
         if (hh && (u.kind === "mmu" || (u.kind === "tool" && u.slots.length === 1))) return "";
         total += u.slots.length;
@@ -6200,7 +6551,7 @@ MAIN_PAGE = """
         const key = "u:" + p.id + ":" + ui;
         const rm = '<button class="sbtn ghost' + (armed === key ? " armed" : "") + '" data-act="remove-unit" data-p="' + esc(p.id) +
           '" data-u="' + ui + '">' + (armed === key ? "Click Again to Remove" : "Remove " + label) + '</button>';
-        const one = u.kind === "mmu" ? "Gate" : "Toolhead";
+        const one = u.kind === "mmu" ? (p.type === "creality" ? "Slot" : "Gate") : "Toolhead";
         const size = GROW[u.kind] && kl ? '<button class="sbtn ghost" data-act="shrink" data-p="' + esc(p.id) + '" data-u="' + ui + '"' +
           (u.slots.length > 1 ? "" : " disabled") + '>\u2212 ' + one + '</button>' +
           '<button class="sbtn ghost" data-act="grow" data-p="' + esc(p.id) + '" data-u="' + ui + '"' +
@@ -6221,7 +6572,7 @@ MAIN_PAGE = """
       const bar = '<div class="bar">' +
         (live ? "" : '<button class="sbtn primary" data-act="link" data-p="' + esc(p.id) + '">Live Link</button>') +
         (kl ? (p.units.some(function (u) { return u.kind === "tool"; }) ? "" : '<button class="sbtn" data-act="add-unit" data-kind="tool" data-p="' + esc(p.id) + '">+ Toolhead</button>') +
-        (hh || p.units.some(function (u) { return u.kind === "mmu"; }) ? "" : '<button class="sbtn" data-act="add-unit" data-kind="mmu" data-p="' + esc(p.id) + '">+ MMU</button>') :
+        (hh || p.units.some(function (u) { return u.kind === "mmu"; }) ? "" : '<button class="sbtn" data-act="add-unit" data-kind="mmu" data-p="' + esc(p.id) + '">' + (p.type === "creality" ? "+ CFS" : "+ MMU") + '</button>') :
         live ? "" : '<button class="sbtn" data-act="add-unit" data-kind="ams" data-p="' + esc(p.id) + '">+ AMS</button>' +
         '<button class="sbtn" data-act="add-unit" data-kind="ht" data-p="' + esc(p.id) + '">+ AMS HT</button>') +
         (hasExt || live || kl ? "" : '<button class="sbtn" data-act="add-unit" data-kind="ext" data-p="' + esc(p.id) + '">+ External Spool</button>') +
@@ -6230,7 +6581,10 @@ MAIN_PAGE = """
       return '<div class="ams"><div class="ams-h">' + name + '<span class="sub">' + sub + '</span>' + bar + '</div>' +
         (linkOpen === p.id ? linkForm(p) : "") +
         '<div class="ams-body">' + (live && !kl ? liveUnits(lvl) : units) + headsNote(p) +
-        (kl && live ? '<div class="ams-note">' + (hh && !total ? "The gates and their spools come from Happy Hare." :
+        (p.type === "creality" && live ? '<div class="ams-note">' + (p.units.some(function (u) { return u.kind === "mmu"; }) ?
+        "The CFS tells Spoolio what material and colour is in each slot, but not which Spoolman spool it is. Assign the spool in each slot here, and Spoolio books each slot&#39;s filament to it." :
+        "Assign the spool on the toolhead here. Spoolio books each finished print to it.") + '</div>' :
+        kl && live ? '<div class="ams-note">' + (hh && !total ? "The gates and their spools come from Happy Hare." :
         (hh ? "The MMU gates come from Happy Hare. " : "") + 'Assign the spool on each toolhead' + (hh ? " here." : " or MMU gate here.") +
         ' Spoolio uses them to book each tool&#39;s filament.') + '</div>' :
         live ? '' : '<div class="ams-note">A representative view only: built from the spools you&#39;ve assigned. Use Live Link to read the printer itself.</div>') + '</div></div>';
@@ -6265,10 +6619,11 @@ MAIN_PAGE = """
       const p = cfg.find(function (x) { return x.id === lv.link; });
       const unit = p && p.units.find(function (u) { return u.kind === t.unit; });
       if (t.unit === "mmu") {
-        const mu = lv.units.find(function (u) { return u.kind === "mmu"; });
+        const mu = lv.units.find(function (u) { return u.kind === (p && p.type === "creality" ? "cfs" : "mmu"); });
         const g = mu && mu.trays[t.slot];
-        const tray = g ? spoolTray(g.spool_id) || (g.empty ? null : g) : unit && spoolTray(unit.slots[t.slot]);
-        return tray ? { label: "Gate " + t.slot, tray: tray } : null;
+        const tray = p && p.type === "creality" ? spoolTray(unit && unit.slots[t.slot]) || (g && !g.empty ? g : null) :
+          g ? spoolTray(g.spool_id) || (g.empty ? null : g) : unit && spoolTray(unit.slots[t.slot]);
+        return tray ? { label: p && p.type === "creality" ? "CFS " + CFS(t.slot) : "Gate " + t.slot, tray: tray } : null;
       }
       const id = unit ? unit.slots[t.slot] || (unit.slots.length === 1 ? lv.active_spool : null) : lv.active_spool;
       const tray = spoolTray(id);
@@ -6659,7 +7014,7 @@ MAIN_PAGE = """
         savePrinters();
         if (code || act === "link-remove") { orca.postMessage({ type: "printer_code", id: p.id, code: code }); if (code) p.has_code = true; }
         linkOpen = "";
-        liveOn = liveOn || !!(p.ip && (p.has_code || p.type === "klipper"));
+        liveOn = liveOn || !!(p.ip && (p.has_code || p.type === "klipper" || p.type === "creality"));
         liveKey = "";
         setTimeout(pollLive, 300);
       } else if (act === "pick" && picking) {
@@ -7175,6 +7530,7 @@ MAIN_PAGE = """
         });
         liveData = data.live;
         if (data.usage) setUsage(data.usage);
+        if (cfsSize()) savePrinters();
         if (key !== liveKey && !picking && !renaming && !linkOpen) { liveKey = key; renderPrinters(); }
         renderProgress();
       } else if (data && data.type === "sync_done") {

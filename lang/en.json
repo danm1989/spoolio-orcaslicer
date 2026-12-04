@@ -813,5 +813,18 @@
  "You changed a Spoolio preset in OrcaSlicer. Save the changes to Spoolman so they come back at the next Spoolio sync.": "You changed a Spoolio preset in OrcaSlicer. Save the changes to Spoolman so they come back at the next Spoolio sync.",
  "left": "left",
  "on the scale − {w} empty spool =": "on the scale − {w} empty spool =",
- "OrcaSlicer is set to {l}": "OrcaSlicer is set to {l}"
+ "OrcaSlicer is set to {l}": "OrcaSlicer is set to {l}",
+ "Creality Print": "Creality Print",
+ "Live via Creality Print": "Live via Creality Print",
+ "+ CFS": "+ CFS",
+ "CFS": "CFS",
+ "Set in CFS Slot": "Set in CFS Slot",
+ "CFS {n} · {m}": "CFS {n} · {m}",
+ "Printer reports {a}, this spool is {b}": "Printer reports {a}, this spool is {b}",
+ "Printer reports {what}": "Printer reports {what}",
+ "Printer reports this slot empty": "Printer reports this slot empty",
+ "For Creality K1 and K2 printers on stock firmware. The address is on the printer's screen under Settings > Network. Spoolio only reads from the printer and never sends G-code. If your printer is rooted and runs Moonraker, choose Klipper (Moonraker) instead.": "For Creality K1 and K2 printers on stock firmware. The address is on the printer's screen under Settings > Network. Spoolio only reads from the printer and never sends G-code. If your printer is rooted and runs Moonraker, choose Klipper (Moonraker) instead.",
+ "The CFS tells Spoolio what material and colour is in each slot, but not which Spoolman spool it is. Assign the spool in each slot here, and Spoolio books each slot's filament to it.": "The CFS tells Spoolio what material and colour is in each slot, but not which Spoolman spool it is. Assign the spool in each slot here, and Spoolio books each slot's filament to it.",
+ "Assign the spool on the toolhead here. Spoolio books each finished print to it.": "Assign the spool on the toolhead here. Spoolio books each finished print to it.",
+ "The printer didn't answer. Is it a Creality K1 or K2 on stock firmware?": "The printer didn't answer. Is it a Creality K1 or K2 on stock firmware?"
 }
