@@ -206,7 +206,38 @@ def _read(path: Path):
         raise
 
 
-def cfg() -> dict:
+_rmemo: dict = {}
+
+
+def _read_c(path: Path):
+    st = path.stat()
+    k = (st.st_mtime_ns, st.st_size, st.st_ino)
+    m = _rmemo.get(path)
+    if m and m[0] == k:
+        return m[1]
+    v = _read(path)
+    _rmemo[path] = (k, v)
+    return v
+
+
+def _load(path: Path, default, rd=_read):
+    try:
+        return rd(path)
+    except FileNotFoundError:
+        return default
+    except (OSError, ValueError):
+        log.exception("Could not read %s", path)
+        return default
+
+
+def _save(path: Path, data, private: bool = False) -> None:
+    try:
+        _write(path, json.dumps(data), private)
+    except OSError:
+        log.exception("Could not write %s", path)
+
+
+def cfg(fresh: bool = False) -> dict:
     defaults = {
         "spoolman_url": "",
         "spool_source": "spoolman",
@@ -221,7 +252,7 @@ def cfg() -> dict:
     }
     for path in (SETTINGS_FILE, OLD_SETTINGS):
         try:
-            out = {**defaults, **_read(path)}
+            out = {**defaults, **(_read if fresh else _read_c)(path)}
         except (OSError, ValueError):
             continue
         # No trailing slash, so cache lookups match.
@@ -424,7 +455,7 @@ def save_settings(settings: dict) -> bool:
 
 def cfg_edit(fn) -> bool:
     with _cfg_lock:
-        s = cfg()
+        s = cfg(True)
         fn(s)
         return save_settings(s)
 
@@ -699,18 +730,12 @@ def _hex6(value: object) -> str:
     return text[:6].upper() if re.fullmatch(r"[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?", text) else ""
 
 
-def _grams(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
 def map_bambu(item: dict) -> dict | None:
     """A Bambu Cloud spool in Spoolman's shape."""
-    remaining = _grams(item.get("netWeight"))
+    remaining = _num(item.get("netWeight"))
     if remaining is None:
         return None
-    total = _grams(item.get("totalNetWeight"))
+    total = _num(item.get("totalNetWeight"))
     colour = item.get("color")
     if not colour and isinstance(item.get("colors"), list) and item["colors"]:
         colour = item["colors"][0]
@@ -1144,21 +1169,12 @@ def _code_key(pid: str) -> str:
 
 
 def read_codes() -> dict:
-    try:
-        data = _read(CODES_FILE)
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError):
-        log.exception("Could not read %s", CODES_FILE)
-        return {}
+    data = _load(CODES_FILE, {}, _read_c)
     return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
 
 
 def write_codes(codes: dict) -> None:
-    try:
-        _write(CODES_FILE, json.dumps(codes), private=True)
-    except OSError:
-        log.exception("Could not write %s", CODES_FILE)
+    _save(CODES_FILE, codes, True)
 
 
 def save_printer_code(pid: object, code: object) -> None:
@@ -1395,9 +1411,9 @@ def mr_get(link: dict, path: str) -> dict:
     return res
 
 
-def _mr_try(link: dict, path: str) -> dict:
+def _try(get, link: dict, path: str) -> dict:
     try:
-        return mr_get(link, path)
+        return get(link, path)
     except AuthError:
         raise
     except MR_ERRORS:
@@ -1517,15 +1533,15 @@ def mr_session(pid: str, link: dict, stop: threading.Event) -> None:
         ps = status.get("print_stats") if isinstance(status.get("print_stats"), dict) else {}
         file = str(ps.get("filename") or "")
         if file and file not in meta:
-            meta[file] = _mr_try(link, "/server/files/metadata?filename=" + urllib.parse.quote(file))
+            meta[file] = _try(mr_get, link, "/server/files/metadata?filename=" + urllib.parse.quote(file))
         if (file, ps.get("state")) != key:
             key = (file, ps.get("state"))
-            jobs = _mr_try(link, "/server/history/list?limit=1&order=desc").get("jobs") or []
+            jobs = _try(mr_get, link, "/server/history/list?limit=1&order=desc").get("jobs") or []
             job = jobs[0] if jobs and isinstance(jobs[0], dict) else {}
             extra["job"] = str(job.get("job_id") or "") if file and job.get("filename") == file else ""
         if time.monotonic() - slow > MR_SLOW:
             slow = time.monotonic()
-            sm = _mr_try(link, "/server/spoolman/status")
+            sm = _try(mr_get, link, "/server/spoolman/status")
             extra["sm"] = bool(sm.get("spoolman_connected"))
             sid = _int(sm.get("spool_id"))
             extra["spool"] = sid if sid > 0 else None
@@ -1543,14 +1559,17 @@ def mr_items(meta: dict) -> list[dict] | None:
         weights = [total] if total else []
     colours = meta.get("filament_colors")
     colours = colours if isinstance(colours, list) else split_list(colours)
-    types = split_list(meta.get("filament_type"))
+    return _rows(weights, colours, split_list(meta.get("filament_type")))
+
+
+def _rows(weights: list, colours: list, types: list) -> list[dict] | None:
     rows = []
     for i, grams in enumerate(weights):
         grams = _num(grams) or 0.0
         if grams > 0:
             rows.append({"n": i + 1, "grams": round(grams, 2), "preset": "",
                          "colour": _hex6(colours[i]) if i < len(colours) else "",
-                         "material": types[i] if i < len(types) else ""})
+                         "material": str(types[i]) if i < len(types) else ""})
     return rows or None
 
 
@@ -1603,16 +1622,16 @@ def mr_test(host: str, code: str, user: str = "") -> dict:
     except MR_ERRORS as exc:
         return {"ok": False, "text": f"Can't reach Moonraker at {mr_base(host)} ({exc})"}
     parts = [f"Moonraker {info.get('moonraker_version') or ''}".strip()]
-    klipper = _mr_try(link, "/printer/info").get("software_version")
+    klipper = _try(mr_get, link, "/printer/info").get("software_version")
     if klipper:
         parts.append(f"Klipper {str(klipper).split('-')[0]}")
-    objs = _mr_try(link, "/printer/objects/list").get("objects") or []
+    objs = _try(mr_get, link, "/printer/objects/list").get("objects") or []
     heads = len([o for o in objs if re.fullmatch(r"extruder\d*", str(o))])
     parts.append(f"{heads} Toolheads" if heads > 1 else "1 Toolhead")
     if "mmu" in objs:
-        gates = _mr_gates((_mr_try(link, "/printer/objects/query?mmu").get("status") or {}).get("mmu") or {})
+        gates = _mr_gates((_try(mr_get, link, "/printer/objects/query?mmu").get("status") or {}).get("mmu") or {})
         parts.append(f"Happy Hare, {len(gates)} Gates")
-    sm = _mr_try(link, "/server/spoolman/status")
+    sm = _try(mr_get, link, "/server/spoolman/status")
     return {"ok": True, "text": " · ".join(parts), "books": bool(sm.get("spoolman_connected"))}
 
 
@@ -1658,15 +1677,6 @@ def net_get(link: dict, path: str) -> dict:
     return doc
 
 
-def _net_try(link: dict, path: str) -> dict:
-    try:
-        return net_get(link, path)
-    except AuthError:
-        raise
-    except MR_ERRORS:
-        return {}
-
-
 def _heads(pid: str) -> int:
     cfg = next((p for p in printers_cfg() if p["id"] == pid), None)
     return next((len(u["slots"]) for u in (cfg or {}).get("units", []) if u["kind"] == "tool"), 1)
@@ -1683,7 +1693,7 @@ def pl_session(pid: str, link: dict, stop: threading.Event) -> None:
         jb = st.get("job") if isinstance(st.get("job"), dict) else {}
         jid = str(jb.get("id") or "")
         if jid and str(job.get("id") or "") != jid:
-            job = _net_try(link, "/api/v1/job")
+            job = _try(net_get, link, "/api/v1/job")
         f = job.get("file") if isinstance(job.get("file"), dict) else {}
         file = (str(f.get("path") or "").rstrip("/") + "/" + str(f.get("name") or "")) if f.get("name") else ""
         gs = PL_STATES.get(str(pr.get("state") or "").upper(), "IDLE")
@@ -1698,7 +1708,7 @@ def pl_fetch_job(link: dict, job: dict) -> list[dict] | None:
     file = job.get("file") or ""
     if not file:
         return None
-    cur = _net_try(link, "/api/v1/job")
+    cur = _try(net_get, link, "/api/v1/job")
     f = cur.get("file") if isinstance(cur.get("file"), dict) else {}
     meta = f.get("meta") if f.get("name") and file.endswith("/" + str(f["name"])) else None
     if not isinstance(meta, dict) or "filament used [g] per tool" not in meta:
@@ -1713,15 +1723,7 @@ def net_items(meta: dict) -> list[dict] | None:
         weights = [float(v) for v in re.findall(r"[\d.]+", str(meta.get("filament used [g]") or ""))]
     types = meta.get("filament_type per tool")
     types = types if isinstance(types, list) else split_list(meta.get("filament_type"))
-    colours = split_list(meta.get("filament_colour") or meta.get("extruder_colour"))
-    rows = []
-    for i, grams in enumerate(weights):
-        grams = _num(grams) or 0.0
-        if grams > 0:
-            rows.append({"n": i + 1, "grams": round(grams, 2), "preset": "",
-                         "colour": _hex6(colours[i]) if i < len(colours) else "",
-                         "material": str(types[i]) if i < len(types) else ""})
-    return rows or None
+    return _rows(weights, split_list(meta.get("filament_colour") or meta.get("extruder_colour")), types)
 
 
 def pl_test(host: str, code: str, user: str = "") -> dict:
@@ -1732,7 +1734,7 @@ def pl_test(host: str, code: str, user: str = "") -> dict:
         return {"ok": False, "text": "PrusaLink refused the username or password"}
     except MR_ERRORS as exc:
         return {"ok": False, "text": f"Can't reach PrusaLink at {mr_base(host)} ({exc})"}
-    info = _net_try(link, "/api/v1/info")
+    info = _try(net_get, link, "/api/v1/info")
     parts = [str(ver.get("text") or "PrusaLink"), str(info.get("name") or info.get("hostname") or "")]
     if info.get("mmu"):
         parts.append("MMU")
@@ -1789,7 +1791,7 @@ def op_test(host: str, code: str, user: str = "") -> dict:
         return {"ok": False, "text": "OctoPrint refused the API key"}
     except MR_ERRORS as exc:
         return {"ok": False, "text": f"Can't reach OctoPrint at {mr_base(host)} ({exc})"}
-    plugins = (_net_try(link, "/plugin/pluginmanager/plugins").get("plugins") or [])
+    plugins = (_try(net_get, link, "/plugin/pluginmanager/plugins").get("plugins") or [])
     books = any("spool" in str(x.get("key") or "").lower() and x.get("enabled") for x in plugins if isinstance(x, dict))
     return {"ok": True, "text": f"OctoPrint {ver.get('server') or ''}".strip(), "books": books}
 
@@ -2106,14 +2108,8 @@ def tracking() -> bool:
     return usage_mode() != "off" or stats_only()
 
 
-def usage_load() -> dict:
-    try:
-        data = _read(USAGE_FILE)
-    except FileNotFoundError:
-        data = {}
-    except (OSError, ValueError):
-        log.exception("Could not read %s", USAGE_FILE)
-        data = {}
+def usage_load(rd=_read) -> dict:
+    data = _load(USAGE_FILE, {}, rd)
     data = data if isinstance(data, dict) else {}
     if "prints" not in data and isinstance(data.get("pending"), list):
         data["prints"] = [dict(e, state="pending") for e in data["pending"] if isinstance(e, dict)][:USAGE_PRINTS]
@@ -2122,15 +2118,12 @@ def usage_load() -> dict:
 
 
 def usage_save(data: dict) -> None:
-    try:
-        _write(USAGE_FILE, json.dumps(data))
-    except OSError:
-        log.exception("Could not write %s", USAGE_FILE)
+    _save(USAGE_FILE, data)
 
 
 def usage_state() -> dict:
     enabled = source() == "spoolman"
-    data = usage_load()
+    data = usage_load(_read_c)
     return {"enabled": enabled, "mode": usage_mode(), "stats": cfg().get("stats_when_off") is True,
             "prints": data["prints"] if enabled else []}
 
@@ -2664,7 +2657,7 @@ def usage_finish(run: dict, dev_id: str = "") -> None:
     if not items:
         log.info("A print ended but its filament use is unknown")
         return
-    url = clean_url(cfg().get("spoolman_url"))
+    url = cfg()["spoolman_url"]
     spools = (plate_spools(url) if url else None) or []
     by_id = {sp.get("id"): sp for sp in spools}
     share = run["pct"] / 100 if run["result"] == "cancelled" else 1.0
@@ -2722,22 +2715,14 @@ def usage_finish(run: dict, dev_id: str = "") -> None:
 
 
 def spoolman_use(spool_id: int, grams: float) -> None:
-    url = f"{clean_url(cfg().get('spoolman_url'))}/api/v1/spool/{int(spool_id)}/use"
-    request = urllib.request.Request(url, data=json.dumps({"use_weight": round(grams, 1)}).encode("utf-8"),
-                                     method="PUT", headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=TIMEOUT):
-        pass
+    sm_req("PUT", f"spool/{int(spool_id)}/use", {"use_weight": round(grams, 1)})
     _spool_cache["time"] = 0.0
 
 
 def spoolman_unuse(spool_id: int, grams: float) -> None:
-    url = f"{clean_url(cfg().get('spoolman_url'))}/api/v1/spool/{int(spool_id)}"
-    with urllib.request.urlopen(url, timeout=TIMEOUT) as resp:
-        used = float(json.loads(resp.read().decode("utf-8")).get("used_weight") or 0)
-    body = json.dumps({"used_weight": round(max(0.0, used - grams), 1)}).encode("utf-8")
-    request = urllib.request.Request(url, data=body, method="PATCH", headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=TIMEOUT):
-        pass
+    path = f"spool/{int(spool_id)}"
+    used = float((sm_req("GET", path) or {}).get("used_weight") or 0)
+    sm_req("PATCH", path, {"used_weight": round(max(0.0, used - grams), 1)})
     _spool_cache["time"] = 0.0
 
 
@@ -2750,7 +2735,7 @@ def _spoolman_error(exc: Exception) -> str:
 
 
 def sm_req(method: str, path: str, body: object = None):
-    url = f"{clean_url(cfg().get('spoolman_url'))}/api/v1/{path}"
+    url = f"{cfg()["spoolman_url"]}/api/v1/{path}"
     data = None if body is None else json.dumps(body).encode("utf-8")
     req = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
@@ -2768,7 +2753,7 @@ def _sm_err(exc: Exception) -> str:
     return _spoolman_error(exc)
 
 
-CUR_SIGNS = {"EUR": "€", "GBP": "£", "USD": "$"}
+CUR_SIGNS = {"GBP": "£", "EUR": "€", "USD": "$"}
 FIELD_TYPES = ("text", "integer", "integer_range", "float", "float_range", "datetime", "boolean", "choice")
 _ext_cache: dict = {"url": "", "time": 0.0, "items": []}
 
@@ -2818,7 +2803,7 @@ def editor_data() -> dict:
     except Exception as exc:
         log.warning("Spool card data failed: %s", exc)
         return {"ok": False, "error": _sm_err(exc)}
-    code = spoolman_currency(clean_url(cfg().get("spoolman_url")))
+    code = spoolman_currency(cfg()["spoolman_url"])
     out = []
     for f in sorted(fields, key=lambda x: (x.get("order") or 0, x.get("name") or "")):
         if isinstance(f, dict) and f.get("key") and f.get("field_type") in FIELD_TYPES \
@@ -2843,7 +2828,7 @@ def _use_data() -> dict:
 
 def catalogue(query: object) -> dict:
     """Spoolman's own filament catalogue, searched here so any Spoolman version works."""
-    url = clean_url(cfg().get("spoolman_url"))
+    url = cfg()["spoolman_url"]
     if _ext_cache["url"] != url or time.monotonic() - _ext_cache["time"] > 3600 or not _ext_cache["items"]:
         try:
             items = sm_req("GET", "external/filament") or []
@@ -2917,8 +2902,8 @@ def spool_save(d: dict) -> dict:
     sp = d.get("spool") if isinstance(d.get("spool"), dict) else {}
     extra = d.get("extra") if isinstance(d.get("extra"), dict) else {}
     try:
-        if extra.get("tag") and "tag" not in {f.get("key") for f in sm_req("GET", "field/spool") or []}:
-            sm_req("POST", "field/spool/tag", {"name": "tag", "field_type": "text"})
+        if extra.get("tag"):
+            _fields("spool", {"tag": ("tag", "text")})
         if fid <= 0:
             body = {k: v for k, v in _fil_body(fil).items() if v is not None}
             body.setdefault("density", 1.24)
@@ -3314,17 +3299,23 @@ PTOKS = ("brand", "material", "name", "spool", "printer")
 PSEP = re.compile(r"[\s\-–—_·|,/@:+]*")
 
 
+def _dec(v):
+    """A Spoolman extra value, JSON-decoded up to twice."""
+    for _ in range(2):
+        if not isinstance(v, str):
+            break
+        try:
+            v = json.loads(v)
+        except ValueError:
+            break
+    return v
+
+
 def _xtext(ex: object, key: str) -> str:
     """A Spoolman extra field as text for a preset name, matching its key in any case."""
     if not isinstance(ex, dict):
         return ""
-    v = next((x for k, x in ex.items() if str(k).lower() == key), None)
-    for _ in range(2):
-        if isinstance(v, str):
-            try:
-                v = json.loads(v)
-            except ValueError:
-                break
+    v = _dec(next((x for k, x in ex.items() if str(k).lower() == key), None))
     if isinstance(v, bool) or v is None or isinstance(v, dict):
         return ""
     if isinstance(v, float) and v == int(v):
@@ -3722,26 +3713,18 @@ def _extra_orca_val(raw: object) -> list[str] | None:
     if isinstance(val, bool):
         return ["1" if val else "0"]
     if isinstance(val, (int, float)):
-        if _fin(val) is None:
+        if _cr_num(val) is None:
             return None
         n = int(val) if isinstance(val, float) and val == int(val) else val
         return [str(n)]
     if isinstance(val, list):
-        if any(isinstance(x, float) and _fin(x) is None for x in val):
+        if any(isinstance(x, float) and _cr_num(x) is None for x in val):
             return None
         items = [str(x) for x in val if x is not None and str(x) != ""]
         return items or None
     if isinstance(val, dict):
         return None
     return [str(val)]
-
-
-def _fin(x: object):
-    try:
-        n = float(x)
-    except (TypeError, ValueError):
-        return None
-    return n if n == n and abs(n) != float("inf") else None
 
 
 def _orca_base(base: str, key: str):
@@ -3854,13 +3837,7 @@ def fs_show(v: object) -> str:
 
 def _os(ex: object) -> dict:
     """The OrcaSlicer settings Spoolio keeps in Spoolman: {"*" or printer name: {key: serialized value}}."""
-    v = ex.get(OS_KEY) if isinstance(ex, dict) else None
-    for _ in range(2):
-        if isinstance(v, str):
-            try:
-                v = json.loads(v)
-            except ValueError:
-                return {}
+    v = _dec(ex.get(OS_KEY) if isinstance(ex, dict) else None)
     if not isinstance(v, dict):
         return {}
     return {str(sc)[:40]: {str(k): x for k, x in m.items() if isinstance(x, str)}
@@ -3973,9 +3950,7 @@ def fs_check(items: list[dict]) -> dict:
 
 
 def _fs_write(ent: str, eid, fn) -> None:
-    have = {f.get("key") for f in sm_req("GET", f"field/{ent}") or [] if isinstance(f, dict)}
-    if OS_KEY not in have:
-        sm_req("POST", f"field/{ent}/{OS_KEY}", {"name": "OrcaSlicer Settings", "field_type": "text"})
+    _fields(ent, {OS_KEY: ("OrcaSlicer Settings", "text")})
     raw = (sm_req("GET", f"{ent}/{eid}") or {}).get("extra") or {}
     m = _os(raw)
     fn(m)
@@ -4037,13 +4012,7 @@ def fs_remove(ent: object, eid: object, sc: object = None, k: object = None) -> 
 
 def _xv(ex: object, key: str):
     """A Spoolman extra value as a number, or for PA_BY a {printer name: number} map."""
-    v = ex.get(key) if isinstance(ex, dict) else None
-    for _ in range(2):
-        if isinstance(v, str):
-            try:
-                v = json.loads(v)
-            except ValueError:
-                break
+    v = _dec(ex.get(key) if isinstance(ex, dict) else None)
     if key == PA_BY:
         return {str(k)[:40]: n for k, x in v.items() if (n := _num_or(x)) is not None} if isinstance(v, dict) else {}
     return _num_or(v) if not isinstance(v, bool) else None
@@ -4073,9 +4042,7 @@ def tune_of(sp: dict, per: str) -> tuple[dict, dict]:
 
 
 def _nums(v: object) -> list | None:
-    ns = [n for x in re.split(r"[,;]", str(v if v is not None else "").replace('"', ""))
-          if (n := _num_or(x.strip())) is not None]
-    return ns or None
+    return [n for x in _cells(v) if (n := _num_or(x)) is not None] or None
 
 
 def _cells(v: object) -> list[str]:
@@ -4083,16 +4050,21 @@ def _cells(v: object) -> list[str]:
 
 
 def _n1(v: object):
-    return _num_or(re.split(r"[,;]", str(v if v is not None else "").replace('"', ""))[0].strip())
+    return _num_or(_cells(v)[0])
+
+
+def _fields(ent: str, want: dict) -> None:
+    """Create the Spoolman extra fields {key: (name, type)} that don't exist yet."""
+    have = {f.get("key") for f in sm_req("GET", f"field/{ent}") or [] if isinstance(f, dict)}
+    for k, (n, t) in want.items():
+        if k not in have:
+            sm_req("POST", f"field/{ent}/{k}", {"name": n, "field_type": t})
 
 
 def _tune_fields(ent: str, keys: list[str]) -> None:
-    have = {f.get("key") for f in sm_req("GET", f"field/{ent}") or [] if isinstance(f, dict)}
     names = {t[1]: t[2] for t in TUNE}
     names[PA_BY] = "Pressure Advance by Printer"
-    for k in keys:
-        if k not in have:
-            sm_req("POST", f"field/{ent}/{k}", {"name": names[k], "field_type": "text" if k == PA_BY else "float"})
+    _fields(ent, {k: (names[k], "text" if k == PA_BY else "float") for k in keys})
 
 
 def tune_save(ent: str, eid: int, vals: dict) -> None:
@@ -4199,14 +4171,30 @@ def _tune_push() -> None:
         page.post_message({"type": "tune", "items": tune_items()})
 
 
+_tix: dict = {"src": None, "all": set(), "live": {}}
+
+
+def _tag_index() -> tuple[set, dict]:
+    """All RFID tags, and tag -> spool for spools not archived, for the cached spool list."""
+    sps = _spool_cache["spools"]
+    if _tix["src"] is not sps:
+        al, lv = set(), {}
+        for sp in sps:
+            t = spool_tags(sp) if isinstance(sp, dict) else set()
+            al |= t
+            if not sp.get("archived"):
+                lv.update(dict.fromkeys(t, sp))
+        _tix.update(src=sps, all=al, live=lv)
+    return _tix["all"], _tix["live"]
+
+
 def live_tune() -> list[dict]:
     """Bambu AMS trays whose calibrated pressure advance (K) differs from Spoolman's."""
     c = parse_presets(cfg().get("presets"))
     url = cfg().get("spoolman_url", "")
     if not (c["on"] and c["tune"]["on"] and c["tune"]["keys"]["pa"]) or _spool_cache["url"] != url:
         return []
-    tags = {t: sp for sp in _spool_cache["spools"] if isinstance(sp, dict) and not sp.get("archived")
-            for t in spool_tags(sp)}
+    tags = _tag_index()[1]
     prs = {p["id"]: p for p in printers_cfg()}
     out = []
     with _live_lock:
@@ -4376,9 +4364,7 @@ def new_spools() -> list[dict]:
     url = cfg().get("spoolman_url", "")
     if source() != "spoolman" or not url or _spool_cache["url"] != url:
         return []
-    known = set()
-    for sp in _spool_cache["spools"]:
-        known |= spool_tags(sp)
+    known = _tag_index()[0]
     skip = set(cfg().get("new_skip") or [])
     out = []
     with _live_lock:
@@ -4436,7 +4422,7 @@ def _settle(entry_id: str, done: dict, by_id: dict, final) -> None:
 
 def usage_book(entry_id: str, chosen: list | None, retry: bool = False) -> None:
     """Book the open rows to their spools; chosen holds manual picks. retry resends only failed rows."""
-    url = clean_url(cfg().get("spoolman_url"))
+    url = cfg()["spoolman_url"]
     by_id = {sp.get("id"): sp for sp in (plate_spools(url) if url else None) or []}
     entry = _claim(entry_id, lambda e: True)
     if entry is None:
@@ -4553,19 +4539,12 @@ def usage_action(data: dict) -> dict:
 
 
 HISTORY_FILE = DATA_DIR / "history.json"
-CUR_SIGNS = {"GBP": "£", "EUR": "€", "USD": "$"}
 PERIODS = {"30": 30, "90": 90, "year": 0, "all": -1}
 _cur = {"url": "", "code": "", "time": 0.0}
 
 
 def hist_load() -> list[dict]:
-    try:
-        data = _read(HISTORY_FILE)
-    except FileNotFoundError:
-        return []
-    except (OSError, ValueError):
-        log.exception("Could not read %s", HISTORY_FILE)
-        return []
+    data = _load(HISTORY_FILE, [])
     return [e for e in data if isinstance(e, dict)] if isinstance(data, list) else []
 
 
@@ -4613,10 +4592,7 @@ def hist_note(entry: dict, by_id: dict) -> None:
         hist.sort(key=lambda e: e.get("time") or 0)
     elif old is None:
         return
-    try:
-        _write(HISTORY_FILE, json.dumps(hist))
-    except OSError:
-        log.exception("Could not write %s", HISTORY_FILE)
+    _save(HISTORY_FILE, hist)
 
 
 def spoolman_currency(url: str) -> str:
@@ -4642,7 +4618,7 @@ def _hkey(r: dict) -> object:
 
 def stats_data(period: object) -> dict:
     st = stats_settings()
-    url = clean_url(cfg().get("spoolman_url"))
+    url = cfg()["spoolman_url"]
     code = spoolman_currency(url) if st["cur"] == "spoolman" and url else st["cur"].upper()
     if st["cur"] == "spoolman" and not url:
         code = "EUR"
@@ -5918,6 +5894,7 @@ MAIN_PAGE = """
     let armed = "";
     let renaming = "";
     let liveOn = false;
+    let usageKey = "";
     let usage = { enabled: false, mode: "ask", prints: [] };
     let usageEdits = {};
     let usageBooking = false;
@@ -7484,11 +7461,9 @@ MAIN_PAGE = """
       allSpools = payload.spools || [];
       computeDupes();
       if (typeof payload.low_stock_grams === "number") lowStockGrams = payload.low_stock_grams;
-      if (typeof payload.weight_display === "string" && !window.__spoolioAp) wMode = payload.weight_display;
       if (typeof payload.show_cart === "boolean") cart = payload.show_cart;
       canEdit = payload.can_edit === true;
       document.getElementById("add-spool").hidden = !canEdit;
-      if (payload.spool_columns && !window.__spoolioAp) listEl.classList.toggle("cols-2", payload.spool_columns === 2);
       if (Array.isArray(payload.printers)) cfg = payload.printers;
       if (typeof payload.show_printer_tab === "boolean") showTab = payload.show_printer_tab;
       liveOn = payload.live_ok === true;
@@ -7529,7 +7504,8 @@ MAIN_PAGE = """
           return k === "age" ? v > 180 : k === "job" && v ? [v.state, v.tray] : v;
         });
         liveData = data.live;
-        if (data.usage) setUsage(data.usage);
+        const uk = JSON.stringify(data.usage) + liveOn + new Date().toDateString();
+        if (data.usage && uk !== usageKey) { usageKey = uk; setUsage(data.usage); }
         if (cfsSize()) savePrinters();
         if (key !== liveKey && !picking && !renaming && !linkOpen) { liveKey = key; renderPrinters(); }
         renderProgress();
@@ -8277,8 +8253,8 @@ SETTINGS_PAGE = """
         spool_columns: cPick(),
         progress: progPick(),
         stats: statsPick(),
-        appearance: window.__spoolioLook ? window.__spoolioLook() : null,
-        presets: window.__spoolioPresets ? window.__spoolioPresets() : null,
+        appearance: window.__spoolioLook(),
+        presets: window.__spoolioPresets(),
       });
     });
     refreshSave();
@@ -8565,6 +8541,8 @@ TAB_BRIDGE = """
   window.__spoolio = { main: bridge(null), settings: bridge("settings") };
 
   var pgT = new WeakMap();
+  window.esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+  window.plural = function (n, w) { return n + " " + w + (n === 1 ? "" : "s"); };
   window.pgIn = function (el, back) {
     if (!el) return;
     clearTimeout(pgT.get(el));
@@ -8805,7 +8783,6 @@ EDITOR_JS = r"""
   var D = null, spools = [], canEdit = false, seen = {}, cat = { q: null, items: [], busy: false }, ct;
   var mode, step, S, M, src, q, pick, unlock, ams, cur, ask, used, mw, cu, busy, err, auto, raw0, tg, tmsg, tseen = {};
   var RF = '<div class="spool-rfid"><span>RFID</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="5" cy="19" r="1.8" fill="currentColor" stroke="none"></circle><path d="M5,14 A5,5 0 0 1 10,19"></path><path d="M5,10.5 A8.5,8.5 0 0 1 13.5,19"></path><path d="M5,7 A12,12 0 0 1 17,19"></path></svg></div>';
-  var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
   var nv = function (a, b) { return a == null || a === "" ? (b == null ? "" : b) : a; };
   var r1 = function (n) { return Math.round(n * 10) / 10; };
   var r2 = function (n) { return typeof n === "number" ? Math.round(n * 100) / 100 : n; };
@@ -8813,7 +8790,6 @@ EDITOR_JS = r"""
   var g = function (n) { return (n === "" || n == null || isNaN(n)) ? "-" : r1(Number(n)).toLocaleString("en-GB") + " g"; };
   var hex = function (c) { c = String(c || "").replace("#", ""); return /^[0-9a-fA-F]{6}/.test(c) ? c.slice(0, 6).toUpperCase() : ""; };
   var dec = function (v) { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch (e) { return v; } };
-  var plural = function (n, w) { return n + " " + w + (n === 1 ? "" : "s"); };
   var STEPS = {
     add: [["fil", "Filament", "🧵"], ["amt", "Amount", "⚖️"], ["sto", "Storage", "📍"], ["tag", "RFID & Extras", "🏷️"], ["rev", "Review", "✅"]],
     edit: [["amt", "Amount", "⚖️"], ["sto", "Storage", "📍"], ["tag", "RFID & Extras", "🏷️"], ["fil", "Filament", "🧵"], ["rev", "Review", "✅"]]
@@ -9447,8 +9423,6 @@ MOVE_JS = r"""
   box.id = "tm"; box.hidden = true; document.body.appendChild(box);
   var W = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3z"/><path d="M12 10v5M12 18h.01"/></svg>';
   var OK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-  var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
-  var pl = function (n, w) { return n + " " + w + (n === 1 ? "" : "s"); };
   var olds = function () { var o = []; (T.fields || []).forEach(function (f) { if (o.indexOf(f.key) < 0) o.push(f.key); }); return o; };
   var codes = function (a) { a = a.map(function (k) { return "<code>" + esc(k) + "</code>"; }); return a.length > 1 ? a.slice(0, -1).join(", ") + " and " + a[a.length - 1] : a.join(""); };
   function note() {
@@ -9457,7 +9431,7 @@ MOVE_JS = r"""
     var on = T && !T.off && (T.n || (T.fields || []).length);
     n.hidden = !on;
     n.innerHTML = !on ? "" : '<div class="tm-warn">' + W + '<span>' + (T.n
-      ? pl(T.n, "tuning value") + (T.n === 1 ? " still uses" : " still use") + ' the old field names. Spoolio reads them for now. <a href="#" data-tm="open">Move Values</a>'
+      ? plural(T.n, "tuning value") + (T.n === 1 ? " still uses" : " still use") + ' the old field names. Spoolio reads them for now. <a href="#" data-tm="open">Move Values</a>'
       : 'The old tuning fields are still in Spoolman. Spoolio no longer uses them. <a href="#" data-tm="open">Delete Old Fields</a>') + '</span></div>';
   }
   function bar(b) { return '<div class="bar">' + b + '</div>'; }
@@ -9466,9 +9440,9 @@ MOVE_JS = r"""
     var h = "", e = err ? '<div class="err">' + esc(err) + '</div>' : "", dis = busy ? " disabled" : "";
     if (st === "ask") {
       h = '<b class="t">Move Tuning Values to OrcaSlicer Names</b><div class="tm-warn">' + W + '<span>Advanced Tuning now uses OrcaSlicer\'s own setting names in Spoolman, so Map Matching and tuning share one field. ' +
-        pl(T.n, "value") + (T.n === 1 ? " is" : " are") + ' still under the old names.</span></div>' +
+        plural(T.n, "value") + (T.n === 1 ? " is" : " are") + ' still under the old names.</span></div>' +
         '<table><tr><th>Old Field</th><th></th><th>OrcaSlicer Name</th><th class="n">Used By</th></tr>' + T.rows.map(function (r) {
-          var u = [r.fil ? pl(r.fil, "filament") : "", r.spool ? pl(r.spool, "spool") : ""].filter(Boolean).join(", ");
+          var u = [r.fil ? plural(r.fil, "filament") : "", r.spool ? plural(r.spool, "spool") : ""].filter(Boolean).join(", ");
           return '<tr><td class="c">' + esc(r.old) + '</td><td class="a">&rarr;</td><td class="c">' + esc(r["new"]) + '</td><td class="n">' + u + '</td></tr>';
         }).join("") + '</table>' + T.clash.map(function (x) {
           var p = pick[x.id] || "old";
@@ -9480,7 +9454,7 @@ MOVE_JS = r"""
         bar('<button class="ghost" data-tm="later"' + dis + '>Not Now</button><button class="pri" data-tm="move"' + dis + '>' + (busy ? "Moving…" : "Move Values") + '</button>');
     } else if (st === "moved") {
       var f = olds();
-      h = '<b class="t">Tuning Values Moved</b><div class="ok">' + OK + '<span>' + pl(res.n || 0, "value") + ' copied to the OrcaSlicer names. Spoolio and Map Matching now read the same fields.</span></div>' +
+      h = '<b class="t">Tuning Values Moved</b><div class="ok">' + OK + '<span>' + plural(res.n || 0, "value") + ' copied to the OrcaSlicer names. Spoolio and Map Matching now read the same fields.</span></div>' +
         (f.length ? '<div class="note">The old fields ' + codes(f) + ' are still in Spoolman. Spoolio no longer uses them, so you can delete them now, or later from Settings.</div>' : "") + e +
         bar(f.length ? '<button class="ghost" data-tm="close">Keep Old Fields</button><button class="del" data-tm="ask-del">Delete Old Fields</button>' : '<button class="pri" data-tm="close">Done</button>');
     } else if (st === "del") {
@@ -9488,7 +9462,7 @@ MOVE_JS = r"""
         '<div class="note">Your tuning is already in the OrcaSlicer-named fields, so Spoolio won\'t lose anything.</div>' + e +
         bar('<button class="ghost" data-tm="close"' + dis + '>Cancel</button><button class="del" data-tm="delete"' + dis + '>' + (busy ? "Deleting…" : "Delete Fields") + '</button>');
     } else if (st === "gone") {
-      h = '<b class="t">Old Fields Deleted</b><div class="ok">' + OK + '<span>Removed ' + pl(res.n || 0, "field") + ' from Spoolman.</span></div>' + bar('<button class="pri" data-tm="close">Done</button>');
+      h = '<b class="t">Old Fields Deleted</b><div class="ok">' + OK + '<span>Removed ' + plural(res.n || 0, "field") + ' from Spoolman.</span></div>' + bar('<button class="pri" data-tm="close">Done</button>');
     }
     box.innerHTML = '<div class="pop" role="dialog" aria-modal="true">' + h + '</div>';
     box.hidden = false;
@@ -9807,7 +9781,7 @@ LOOK_JS = r"""
     r.style.setProperty("--apf", css);
     r.classList.toggle("apf", !!css && a.font !== "def");
     r.style.zoom = a.size === 100 ? "" : a.size / 100;
-    if (window.__spoolioRelook) window.__spoolioRelook(a);
+    window.__spoolioRelook(a);
     if (window.__spoolioLang) window.__spoolioLang(a.lang);
   }
 
@@ -10148,7 +10122,6 @@ PRESET_JS = r"""
   var $ = function (id) { return document.getElementById(id); };
   var card = $("pm-card"), I = null, C = null, t = 0, PN = "{name} @ {printer}";
   if (!card) return;
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function radio(n) { var x = document.querySelector('input[name="' + n + '"]:checked'); return x ? x.value : ""; }
   function setRadio(n, v) { var x = document.querySelector('input[name="' + n + '"][value="' + v + '"]'); if (x) x.checked = true; }
   function sq(c) { return '<span class="pm-sq" style="background:' + esc(c || "transparent") + '"></span>'; }
@@ -10532,6 +10505,9 @@ def tab_html(initial_view: str, c: dict) -> str:
 """
 
 
+NO_URL = "No Spoolman URL configured yet - click Settings to set one."
+
+
 class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
     """The Spoolio tab, with Settings as a second view inside it."""
 
@@ -10575,9 +10551,9 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
             msg_type = data.get("type")
             if msg_type in ("ready", "refresh"):
                 self._push_data()
-                if msg_type == "ready" and _plate["payload"]:
-                    send_plate(_plate["payload"])
                 if msg_type == "ready":
+                    if _plate["payload"]:
+                        send_plate(_plate["payload"])
                     send_heads()
             elif msg_type == "sync":
                 self._fs_scan()
@@ -10585,7 +10561,7 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
             elif msg_type == "settings":
                 self._open_settings()
             elif msg_type == "open_spoolman":
-                url = clean_url(self._spoolman_url())
+                url = self._spoolman_url()
                 if url:
                     open_url(url)
             elif msg_type == "order":
@@ -10602,7 +10578,7 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
             elif msg_type == "catalogue":
                 _bg(lambda: self.post_message({"type": "catalogue", "q": data.get("q") or "", **catalogue(data.get("q"))}))
             elif msg_type == "spool_save":
-                _bg(self._spool_save, data)
+                _bg(self._tm_do, "spool_saved", lambda: spool_save(data))
             elif msg_type == "new_skip":
                 new_skip(data.get("uid"))
             elif msg_type == "tune_orca":
@@ -10681,19 +10657,13 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
         if save and result["ok"]:
             self._push_data()
 
-    def _spool_save(self, data):
-        result = spool_save(data)
-        self.post_message({"type": "spool_saved", **result})
-        if result["ok"]:
-            self._push_data()
-
     def _push_data(self):
         url = self._spoolman_url()
         if source() == "spoolman" and not url:
             self.post_message({
                 "type": "spools",
                 "ok": False,
-                "error": "No Spoolman URL configured yet - click Settings to set one.",
+                "error": NO_URL,
             })
             return
         if self._refreshing:
@@ -10728,7 +10698,7 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
         sm = source() == "spoolman"
         out = {"type": "sync_done", "src": source_name(), "time": time.strftime("%H:%M")}
         if sm and not self._spoolman_url():
-            self.post_message({**out, "ok": False, "err": "No Spoolman URL configured yet - click Settings to set one."})
+            self.post_message({**out, "ok": False, "err": NO_URL})
             return
         _local_sync()
         res = self._spools_post()
