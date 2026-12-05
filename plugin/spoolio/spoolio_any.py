@@ -8976,13 +8976,13 @@ EDITOR_JS = r"""
   function pFil() {
     if (mode === "edit") {
       var n = cnt(S.fid);
-      return '<div class="note' + (unlock ? " amb" : "") + ' lock" style="margin:0 0 14px">' + (unlock ? "⚠️ Applies to " + plural(n, "Spool") + "." :
-        "🔒 Shared Filament Fields.") + (unlock ? "" : '<button class="sb" data-a="unlock">Edit Filament</button>') + '</div>' + filForm(!unlock);
+      return '<div class="note' + (unlock ? " amb" : "") + ' lock" style="margin:0 0 14px">' + (unlock ? "⚠️ Applies to " + plural(n, "spool") + "." :
+        "🔒 Shared filament fields.") + (unlock ? "" : '<button class="sb" data-a="unlock">Edit Filament</button>') + '</div>' + filForm(!unlock);
     }
     var h = ams ? '<div class="ams"><span class="d" style="background:#' + (ams.c || "555555") + '"></span><span><b>✓ Filled In From ' + amsTxt() + '</b></span></div>' : "";
     h += '<div class="seg">' + [["mine", "My Filaments"], ["cat", "Spoolman Catalogue"], ["new", "New Filament"]].map(function (x) { return '<button data-src="' + x[0] + '" class="' + (src === x[0] ? "on" : "") + '">' + x[1] + '</button>'; }).join("") + '</div>';
     if (src === "new") return h + filForm(false);
-    var rows, empty = "Nothing Matches. Try the Catalogue or Add a New Filament.";
+    var rows, empty = "Nothing matches. Try the Catalogue or add a new filament.";
     if (src === "mine") {
       rows = fils().map(function (f) { var c = cnt(f.id); return { k: "mine:" + f.id, c: f.c, n: f.n, s: [f.v, f.m, plural(c, "Spool")].filter(Boolean).join(" · "), f: f }; });
       rows = rows.filter(function (r) { return !q || (r.n + " " + r.s).toLowerCase().indexOf(q.toLowerCase()) >= 0; });
@@ -9071,7 +9071,7 @@ EDITOR_JS = r"""
     return '<div class="f2">' + inp("tag", "", { l: " ", rf: 1, cls: "mono", span: 2, ph: "Empty if the Spool Has No Tag" }) + '</div>' +
       (mode === "add" && ams ? '<div class="note">Read From ' + amsTxt() + '.</div>' : "") +
       '<div class="sep"></div><div class="xh">Your Spoolman Extra Fields</div>' +
-      (!D ? '<div class="note">Loading…</div>' : xs.length ? '<div class="f2">' + xs.map(xf).join("") + '</div>' : '<div class="note">No Extra Fields Set Up in Spoolman.</div>');
+      (!D ? '<div class="note">Loading…</div>' : xs.length ? '<div class="f2">' + xs.map(xf).join("") + '</div>' : '<div class="note">No extra fields set up in Spoolman.</div>');
   }
   function tinp(w, k, l, u, ph) {
     var o = S[w], by = k.indexOf("by:") === 0, v = by ? o.by[k.slice(3)] : o[k], m0 = M ? (by ? M[w].by[k.slice(3)] : M[w][k]) : null;
@@ -9102,7 +9102,7 @@ EDITOR_JS = r"""
     var h = '<div class="pv">' + card() + '</div>';
     if (mode === "edit") {
       var d = diffs();
-      if (!d.length) return h + '<div class="note">No Changes Yet.</div>';
+      if (!d.length) return h + '<div class="note">No changes yet.</div>';
       return h + '<dl class="kv">' + d.map(function (x) { return '<dt>' + esc(x.l) + (x.fil ? '<span class="fil">Filament</span>' : "") + '</dt><dd><span class="o">' + esc(x.o) + '</span> → <span class="nw">' + esc(x.n) + '</span></dd>'; }).join("") + '</dl>';
     }
     var newf = pick.indexOf("mine:") !== 0, c = D ? D.cur : "€";
@@ -9115,9 +9115,9 @@ EDITOR_JS = r"""
   function draw() {
     var st = steps(), id = st[step][0], d = diffs(), n = d.length;
     var pages = { fil: pFil, amt: pAmt, sto: pSto, tag: pTag, tune: pTune, rev: pRev };
-    var lead = { fil: mode === "add" ? "Choose an Existing Filament or Create a New Filament." : "Shared by Every Spool of This Filament.",
-      amt: "How Much Is on the Spool.", sto: "Where It's Kept.", tag: "Tag and Your Spoolman Fields.", tune: "Your Calibrated Values for OrcaSlicer Presets.",
-      rev: mode === "add" ? "Check, Then Add." : "Your Changes." };
+    var lead = { fil: mode === "add" ? "Choose an existing filament or create a new filament." : "Shared by every spool of this filament.",
+      amt: "How much is on the spool.", sto: "Where it's kept.", tag: "Tag and your Spoolman fields.", tune: "Your calibrated values for OrcaSlicer presets.",
+      rev: mode === "add" ? "Check, then add." : "Your changes." };
     var last = step === st.length - 1, nc = "Save " + n + (n === 1 ? " Change" : " Changes");
     var main = last ? (mode === "add" ? '<button class="sb pri" data-a="save"' + (S.name && !busy ? "" : " disabled") + '>' + (busy ? "Adding…" : "Add Spool to Spoolman") + '</button>'
         : '<button class="sb pri" data-a="save"' + (n && !busy ? "" : " disabled") + '>' + (busy ? "Saving…" : n ? nc : "Save Changes") + '</button>')
@@ -9206,7 +9206,7 @@ EDITOR_JS = r"""
     if (busy) return;
     var n = diffs().length, dirty = mode === "edit" ? n : (S.name || S.location || S.tag);
     if (!dirty) return done();
-    ask = '<h4>' + (mode === "edit" ? "Discard " + n + (n === 1 ? " Change" : " Changes") + "?" : "Discard This Spool?") + '</h4><p>' + (mode === "edit" ? "Your Edits to " + esc(M.name) + " Haven't Been Saved to Spoolman." : "The Spool Hasn't Been Added to Spoolman Yet.") +
+    ask = '<h4>' + (mode === "edit" ? "Discard " + n + (n === 1 ? " Change" : " Changes") + "?" : "Discard This Spool?") + '</h4><p>' + (mode === "edit" ? "Your edits to " + esc(M.name) + " haven't been saved to Spoolman." : "The spool hasn't been added to Spoolman yet.") +
       '</p><div class="row"><button class="sb" data-a="stay">Keep Editing</button><button class="sb amb" data-a="drop">Discard</button></div>'; draw();
   }
   function save() {
@@ -9287,11 +9287,11 @@ EDITOR_JS = r"""
   function saved(r) {
     if (!busy) return;
     busy = false;
-    if (!r.ok) { err = r.error || "Spoolman Didn't Accept It."; draw(); return; }
+    if (!r.ok) { err = r.error || "Spoolman didn't accept it."; draw(); return; }
     var n = diffs().length, nm = S.name;
     done();
-    if (r.added) toast('<b>✓</b> Added Spool #' + esc(r.id) + ', ' + esc(nm) + ', to Spoolman' + (r.made ? " (New Filament Created)" : "") + '.');
-    else toast('<b>✓</b> Saved ' + n + (n === 1 ? " Change" : " Changes") + ' to Spoolman.');
+    if (r.added) toast('<b>✓</b> Added spool #' + esc(r.id) + ', ' + esc(nm) + ', to Spoolman' + (r.made ? " (new filament created)" : "") + '.');
+    else toast('<b>✓</b> Saved ' + n + (n === 1 ? " change" : " changes") + ' to Spoolman.');
   }
   function prefill(n) {
     ams = n; used = n.pct != null && n.pct < 100 ? "use" : false;
@@ -9307,7 +9307,7 @@ EDITOR_JS = r"""
     seen[n.uid] = 1;
     pc.innerHTML = '<div class="dcard"><div class="dh"><span class="pulse"></span>New Spool Detected</div>' +
       '<div class="dsp"><span class="d" style="background:#' + (n.c || "555555") + '"></span><span><b>Bambu Lab ' + esc(n.name) + '</b><small>' + esc(n.printer + " · " + n.where + " · " + n.m) + (n.pct != null ? " · " + n.pct + "% Left" : "") + '</small></span></div>' +
-      '<p>Not in Spoolman Yet. Add It?</p>' +
+      '<p>Not in Spoolman yet. Add it?</p>' +
       '<div class="dtag"><span>RFID Tag</span><code>' + esc(n.uid) + '</code></div>' +
       '<div class="row"><button class="sb ghost" data-a="det-later">Not Now</button><button class="sb pri" data-a="det-add">Add to Spoolman</button></div></div>';
     pc.det = n; mode = null; pc.dataset.at = ""; pc.hidden = false;
@@ -9340,7 +9340,7 @@ EDITOR_JS = r"""
     if (a === "drop") done();
     if (a === "save") save();
     if (a === "unlock") { unlock = true; draw(); }
-    if (a === "det-later") { orca.postMessage({ type: "new_skip", uid: pc.det.uid }); pc.hidden = true; toast("Won't Ask Again for This Spool."); }
+    if (a === "det-later") { orca.postMessage({ type: "new_skip", uid: pc.det.uid }); pc.hidden = true; toast("Won't ask again for this spool."); }
     if (a === "det-add") { var n = pc.det; openAdd(); prefill(n); draw(); }
     if (a === "tune-orca") { tmsg = "Reading OrcaSlicer…"; draw(); orca.postMessage({ type: "tune_orca" }); }
     if (a === "fs-save" || a === "fs-never") { orca.postMessage({ type: "fs_apply", pick: fsP, never: a === "fs-never" }); pc.hidden = true; pc.innerHTML = ""; pc.fs = null; if (a === "fs-save") toast("Saving to Spoolman…"); }
@@ -9380,9 +9380,9 @@ EDITOR_JS = r"""
     } else if (m.type === "fs" && pc.hidden) {
       fsPrompt(m);
     } else if (m.type === "fs_done") {
-      if (!m.ok) toast("Couldn't Update Spoolman: " + esc(m.error || ""));
-      else if (m.never) toast("Don't Ask Again for This Preset.");
-      else if (m.n) toast('<b>✓</b> Saved ' + plural(m.n, "Setting") + ' to Spoolman' + (m.auto ? " From OrcaSlicer" : "") + '.');
+      if (!m.ok) toast("Couldn't update Spoolman: " + esc(m.error || ""));
+      else if (m.never) toast("Don't ask again for this preset.");
+      else if (m.n) toast('<b>✓</b> Saved ' + plural(m.n, "setting") + ' to Spoolman' + (m.auto ? " from OrcaSlicer" : "") + '.');
     } else if (m.type === "tune" && pc.hidden) {
       tunePrompt(m.items);
     } else if (m.type === "tune_orca" && mode) {
@@ -9398,8 +9398,8 @@ EDITOR_JS = r"""
       }
       if (steps()[step] && steps()[step][0] === "tune") draw();
     } else if (m.type === "tune_done") {
-      if (!m.ok) toast("Couldn't Update Spoolman: " + esc(m.error || ""));
-      else toast(m.save ? '<b>✓</b> Saved ' + plural(m.n || 0, "Value") + ' to Spoolman.' : "Won't Ask Again for These Values.");
+      if (!m.ok) toast("Couldn't update Spoolman: " + esc(m.error || ""));
+      else toast(m.save ? '<b>✓</b> Saved ' + plural(m.n || 0, "value") + ' to Spoolman.' : "Won't ask again for these values.");
     }
   });
 """
@@ -9762,7 +9762,7 @@ def look_html() -> str:
         '<div class="ws-top"><span class="ws-name">PETG HF - Cobalt Blue</span><span>77% · 770 g</span></div>'
         '<div class="ws-bar"><i style="width:77%;background:#2850a8"></i></div><div class="ws-sub">PETG · #2850A8 · 1.75mm</div></div></div>'
         '<div class="ap-prev">The quick brown fox jumps over the lazy dog. 0123456789 g · €24.10</div>'
-        '<div class="ap-note"><span>✨</span><span><b>Live Preview.</b> The whole tab changes as you pick. '
+        '<div class="ap-note"><span>✨</span><span><b>Live preview.</b> The whole tab changes as you pick. '
         'Cancel puts it back, Save &amp; Close keeps it.</span></div>'
         '</div></div></div>'
         '<div class="srow ap-pane"><h3><span class="emoji">🔎</span>Configure Text Size</h3><div class="srow-body"><div class="srow-l">'
@@ -9893,7 +9893,7 @@ LOOK_JS = r"""
     var c = code(), done = function () { toast("✓ Theme Code Copied"); };
     var old = function () {
       var t = document.createElement("textarea"); t.value = c; document.body.appendChild(t); t.select();
-      try { document.execCommand("copy"); done(); } catch (e) { toast("Couldn't Copy. Select the Code in the Box Instead."); }
+      try { document.execCommand("copy"); done(); } catch (e) { toast("Couldn't copy. Select the code in the box instead."); }
       t.remove();
     };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(c).then(done, old); else old();
@@ -9905,7 +9905,7 @@ LOOK_JS = r"""
       cur.custom = { radius: [4, 10, 14, 20].indexOf(o.radius) >= 0 ? o.radius : 14 };
       KEYS.forEach(function (k) { cur.custom[k] = o[k].toLowerCase(); });
       cur.theme = "custom"; $("#tb-pbox").hidden = true; sync(); toast("✓ Theme Applied");
-    } catch (e) { toast("That Isn't a Spoolio Theme Code."); }
+    } catch (e) { toast("That isn't a Spoolio theme code."); }
   }
   function prev() {
     var p = pal(cur);
