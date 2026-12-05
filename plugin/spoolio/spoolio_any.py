@@ -10776,8 +10776,13 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
         src = parse_source(src or source())
 
         def worker():
-            info = bambu_ping() if src == "bambu" else ping(url)
-            self._testing = False
+            try:
+                info = bambu_ping() if src == "bambu" else ping(url)
+            except Exception as exc:
+                log.exception("Connection test failed")
+                info = {"ok": False, "error": str(exc)}
+            finally:
+                self._testing = False
             if src == "bambu":
                 self._verified_bambu = bool(info.get("ok"))
             elif info.get("ok"):
@@ -10845,11 +10850,16 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
             self._checking_update = True
 
             def worker():
-                result = get_release()
-                self._checking_update = False
-                if result["ok"]:
-                    self._release_url = result["url"]
-                    result["newer"] = is_newer(result["version"], PLUGIN_VERSION)
+                try:
+                    result = get_release()
+                    if result["ok"]:
+                        self._release_url = result["url"]
+                        result["newer"] = is_newer(result["version"], PLUGIN_VERSION)
+                except Exception as exc:
+                    log.exception("Update check failed")
+                    result = {"ok": False, "error": str(exc)}
+                finally:
+                    self._checking_update = False
                 self._settings_post({"type": "update_result", **result})
 
             _bg(worker)
