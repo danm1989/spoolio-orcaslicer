@@ -1394,13 +1394,12 @@ def mr_base(host: str) -> str:
     return host if re.match(r"https?://", host) else "http://" + host
 
 
-def _mr_open(link: dict, path: str, data: bytes | None = None) -> bytes:
-    head = {"X-Api-Key": link["code"]} if link.get("code") else {}
+def _mr_open(link: dict, path: str, data: bytes | None = None, head: dict | None = None):
+    head = dict(head or {}, **({"X-Api-Key": link["code"]} if link.get("code") else {}))
     req = urllib.request.Request(mr_base(link["ip"]) + path, data=data, headers=head,
                                  method="POST" if data is not None else "GET")
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT, context=_tls()) as resp:
-            return resp.read()
+        return urllib.request.urlopen(req, timeout=TIMEOUT, context=_tls())
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403):
             raise AuthError("Moonraker refused the API key") from exc
@@ -1409,7 +1408,8 @@ def _mr_open(link: dict, path: str, data: bytes | None = None) -> bytes:
 
 def mr_get(link: dict, path: str) -> dict:
     """One Moonraker GET; returns its result."""
-    doc = json.loads(_mr_open(link, path).decode("utf-8"))
+    with _mr_open(link, path) as resp:
+        doc = json.loads(resp.read().decode("utf-8"))
     res = doc.get("result") if isinstance(doc, dict) else None
     if not isinstance(res, dict):
         raise ValueError("Not a Moonraker reply")
@@ -1418,7 +1418,8 @@ def mr_get(link: dict, path: str) -> dict:
 
 def mr_gcode(link: dict, script: str) -> None:
     """Run G-code on a Moonraker printer."""
-    _mr_open(link, "/printer/gcode/script?script=" + urllib.parse.quote(script), b"")
+    with _mr_open(link, "/printer/gcode/script?script=" + urllib.parse.quote(script), b"") as resp:
+        resp.read()
 
 
 def _try(get, link: dict, path: str) -> dict:
@@ -1565,8 +1566,7 @@ def mr_items(meta: dict) -> list[dict] | None:
     """Grams per tool from Moonraker's file metadata."""
     weights = meta.get("filament_weights")
     if not isinstance(weights, list):
-        total = _num(meta.get("filament_weight_total"))
-        weights = [total] if total else []
+        weights = []
     colours = meta.get("filament_colors")
     colours = colours if isinstance(colours, list) else split_list(colours)
     return _rows(weights, colours, split_list(meta.get("filament_type")))
@@ -1587,7 +1587,17 @@ def mr_fetch_job(link: dict, job: dict) -> list[dict] | None:
     file = job.get("file") or ""
     if not file:
         return None
-    return mr_items(mr_get(link, "/server/files/metadata?filename=" + urllib.parse.quote(file)))
+    meta = mr_get(link, "/server/files/metadata?filename=" + urllib.parse.quote(file))
+    items = mr_items(meta)
+    if items:
+        return items
+    # Older Moonraker (such as on the Snapmaker U1) gives only a total, so read the grams per tool from the G-code.
+    with _mr_open(link, "/server/files/gcodes/" + urllib.parse.quote(file), head={"Range": f"bytes=-{GCODE_TAIL}"}) as resp:
+        items = net_items(gcode_meta(resp))
+    total = _num(meta.get("filament_weight_total"))
+    if items or not total or len(split_list(meta.get("filament_type"))) > 1:
+        return items
+    return mr_items(dict(meta, filament_weights=[total]))
 
 
 def _mr_loaded(state: dict) -> list[dict]:
@@ -1780,14 +1790,19 @@ def op_fetch_job(link: dict, job: dict) -> list[dict] | None:
     file = job.get("file") or ""
     if not file:
         return None
-    tail = b""
     with net_open(link, "/downloads/files/local/" + urllib.parse.quote(file), {"Range": f"bytes=-{GCODE_TAIL}"}) as resp:
-        while chunk := resp.read(65536):
-            tail = (tail + chunk)[-GCODE_TAIL:]
-    meta = {}
+        return net_items(gcode_meta(resp))
+
+
+def gcode_meta(resp) -> dict:
+    """The slicer's ``; key = value`` notes from the last part of a G-code download."""
+    tail = b""
+    while chunk := resp.read(65536):
+        tail = (tail + chunk)[-GCODE_TAIL:]
+    meta: dict = {}
     for m in re.finditer(r"^;\s*([a-z_ ]+(?:\[g\])?)\s*=\s*(.*)$", tail.decode("utf-8", "replace"), re.M):
         meta.setdefault(m.group(1).strip(), m.group(2).strip())
-    return net_items(meta)
+    return meta
 
 
 def op_test(host: str, code: str, user: str = "") -> dict:
