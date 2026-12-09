@@ -2171,10 +2171,10 @@ def spool_tags(spool: dict) -> set[str]:
 
 
 def match_spool(tray: dict | None, spools: list[dict]) -> dict | None:
-    """The one spool whose RFID tag matches the tray, else None."""
+    """The spool set on the tray, else the one spool whose RFID tag matches it."""
     if not tray:
         return None
-    if "tools" in tray or "cfs" in tray:
+    if "tools" in tray or "cfs" in tray or tray.get("spool_id"):
         found = [sp for sp in spools if not sp.get("archived") and _int(sp.get("id")) == tray.get("spool_id")]
         return found[0] if found else None
     uids = _tag_ids([tray.get("tag_uid"), tray.get("tray_uuid")])
@@ -2186,13 +2186,26 @@ def _loaded(state: dict) -> list[dict]:
     """Trays in slicer slot order, each with its printer tray number as key."""
     if state.get("kind") == "net":
         return _mr_loaded(state)
-    trays = []
-    for unit_id in sorted(state["units"], key=lambda u: (u >= 128, u)):
-        slots = state["units"][unit_id]
-        trays += [dict(slots.get(i, {}), key=unit_id if unit_id >= 128 else unit_id * 4 + i)
-                  for i in range(1 if unit_id >= 128 else 4)]
+    p = next((x for x in printers_cfg() if x["id"] == state.get("link")), None)
+    saved: dict = {}
+    for u in p["units"] if p else []:
+        saved.setdefault(u["kind"], []).append(u["slots"])
+
+    def tray(t: dict, kind: str, r: int, i: int, **kw) -> dict:
+        # A tray without an RFID tag takes the spool saved in the same slot of the Printer tab.
+        us = saved.get(kind) or []
+        sid = us[r][i] if r < len(us) and i < len(us[r]) else None
+        tag = _tag_ids([t.get("tag_uid"), t.get("tray_uuid")])
+        return dict(t, **kw, **({"spool_id": _int(sid)} if sid and not tag and t.get("tray_type") else {}))
+
+    us = state["units"]
+    ams, hts = sorted(u for u in us if u < 128), sorted(u for u in us if u >= 128)
+    trays = [tray(us[u].get(i, {}), "ams", r, i, key=u * 4 + i, at=f"AMS {r + 1} Slot {i + 1}")
+             for r, u in enumerate(ams) for i in range(4)]
+    trays += [tray(us[u].get(0, {}), "ht", r, 0, key=u, at=f"AMS HT {r + 1}" if len(hts) > 1 else "AMS HT")
+              for r, u in enumerate(hts)]
     if state["ext"]:
-        trays.append(dict(state["ext"], key=254, spare=bool(trays)))
+        trays.append(tray(state["ext"], "ext", 0, 0, key=254, spare=bool(trays), at="External Spool"))
     return trays
 
 
@@ -2669,8 +2682,9 @@ def usage_finish(run: dict, dev_id: str = "") -> None:
         if grams <= 0:
             continue
         how = "cfs" if tray and "cfs" in tray else \
-            ("tool" if tray.get("head") else "gate") if tray and "tools" in tray else "rfid"
-        where = f"CFS {cfs_name(tray['cfs'])}" if how == "cfs" else \
+            ("tool" if tray.get("head") else "gate") if tray and "tools" in tray else \
+            "pin" if tray and tray.get("spool_id") else "rfid"
+        where = f"CFS {cfs_name(tray['cfs'])}" if how == "cfs" else tray.get("at", "") if how == "pin" else \
             (f"T{item['n'] - 1}" if tray.get("head") else f"Gate {tray['key']}") if how != "rfid" else \
             (f"T{item['n'] - 1}" if run.get("net") else "")
         rows.append({"slot": item["n"], "grams": grams, "preset": item["preset"], "material": item["material"],
@@ -5633,7 +5647,7 @@ MAIN_PAGE = """
   .pnote { padding: 8px; font-size: 12px; color: var(--orca-muted); }
   .ams-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px 10px; margin-top: 20px; }
   .ams-cell { position: relative; display: flex; }
-  .ams-cell.cfs { flex-direction: column; }
+  .ams-cell.col { flex-direction: column; }
   .cfs-said { display: flex; align-items: center; gap: 6px; padding: 5px 4px 0; font-size: 11px; color: var(--orca-muted); }
   .cfs-said .d { width: 9px; height: 9px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
   .cfs-said.off { color: #e0a040; }
@@ -6059,7 +6073,8 @@ MAIN_PAGE = """
         who = esc(r.label) + '<span class="u-chip">Booked ' + usageGrams(r.grams) + '</span>';
       } else if (r.spool) {
         who = esc(r.label) + (r.how === "rfid" ? '<span class="u-chip">Matched by RFID</span>' :
-          r.how === "gate" ? '<span class="u-chip">Matched by Gate</span>' : r.how === "tool" ? '<span class="u-chip">Set on Toolhead</span>' : r.how === "cfs" ? '<span class="u-chip">Set in CFS Slot</span>' : "");
+          r.how === "gate" ? '<span class="u-chip">Matched by Gate</span>' : r.how === "tool" ? '<span class="u-chip">Set on Toolhead</span>' : r.how === "cfs" ? '<span class="u-chip">Set in CFS Slot</span>' :
+          r.how === "pin" ? '<span class="u-chip">Set in AMS Slot</span>' : "");
       } else {
         who = '<select data-usage="spool">' + spoolOptions(r).replace('value="' + esc(edit.spool || "") + '"', 'value="' + esc(edit.spool || "") + '" selected') + '</select>' +
           '<span class="u-chip warn">Not Identified</span>';
@@ -6362,22 +6377,72 @@ MAIN_PAGE = """
       return progress.on && progress.slot && j && j.tray && PROG_LIVE.indexOf(j.state) >= 0 ? j.tray : null;
     }
 
-    function liveUnits(lv) {
-      let ams = 0;
+    function liveSets(lv) {
+      const n = { ams: 0, ht: 0 };
+      const hts = lv.units.filter(function (u) { return u.kind === "ht"; }).length;
+      const out = lv.units.map(function (u) {
+        const k = u.kind === "ht" ? "ht" : "ams";
+        n[k] += 1;
+        return { kind: k, rank: n[k] - 1, id: u.id, trays: u.trays, label: k === "ams" ? "AMS " + n[k] : hts > 1 ? "AMS HT " + n[k] : "AMS HT" };
+      });
+      if (lv.ext) out.push({ kind: "ext", rank: 0, id: "ext", trays: [lv.ext], label: "External Spool" });
+      return out;
+    }
+
+    // Index in p.units of the rank-th unit of a kind; make adds missing units.
+    function addUnit(p, kind) {
+      p.units.push({ kind: kind, slots: new Array(KINDS[kind]).fill(null) });
+      p.units.sort(function (x, y) { return RANK[x.kind] - RANK[y.kind]; });
+    }
+
+    function unitAt(p, kind, rank, make) {
+      const of = function () { return p.units.filter(function (u) { return u.kind === kind; }); };
+      while (make && of().length <= rank) addUnit(p, kind);
+      const u = of()[rank];
+      return u ? p.units.indexOf(u) : -1;
+    }
+
+    function liveCell(p, set, ui, t, i, byId) {
+      if (t.rfid || t.empty) return liveCard(t);
+      const id = ui >= 0 ? p.units[ui].slots[i] : null;
+      const where = ' data-p="' + esc(p.id) + '" data-s="' + i + '"';
+      if (id) {
+        const s = byId.get(String(id));
+        return '<button class="ams-x" data-act="clear" data-u="' + ui + '"' + where + ' title="Remove from slot">✕</button>' +
+          (s ? spoolRowHtml(s) + saidLine(s, t) : liveCard(t));
+      }
+      const open = picking && picking.p === p.id && picking.u === ui && picking.s === i;
+      return plainCard("+ Assign Spool", "No spool assigned", ' data-act="live-assign" data-k="' + set.kind + '" data-r="' + set.rank + '"' + where, "ams-empty ams-assign") +
+        saidLine(null, t) + (open ? pickerHtml() : "");
+    }
+
+    function liveUnits(lv, p, byId) {
       const act = activeTray(lv);
-      const unitHtml = function (label, trays, ext, uid) {
-        return '<div class="ams-unit">' + label + '</div><div class="ams-grid">' + trays.map(function (t, i) {
-          const on = act && act.unit === uid && act.slot === i;
-          return '<div class="ams-cell' + (on ? " active" : "") + '"><div class="ams-n">' + (ext ? "E" : i + 1) + '</div>' + liveCard(t) + '</div>';
+      const units = liveSets(lv).map(function (set) {
+        const ui = unitAt(p, set.kind, set.rank);
+        return '<div class="ams-unit">' + set.label + '</div><div class="ams-grid">' + set.trays.map(function (t, i) {
+          const on = act && act.unit === set.id && act.slot === i;
+          return '<div class="ams-cell col' + (on ? " active" : "") + '"><div class="ams-n">' + (set.kind === "ext" ? "E" : i + 1) + '</div>' + liveCell(p, set, ui, t, i, byId) + '</div>';
         }).join("") + '</div>';
-      };
-      let units = lv.units.map(function (u) {
-        if (u.kind === "ht") return unitHtml("AMS HT", u.trays, false, u.id);
-        ams += 1;
-        return unitHtml("AMS " + ams, u.trays, false, u.id);
       }).join("");
-      if (lv.ext) units += unitHtml("External Spool", [lv.ext], true, "ext");
       return units || '<div class="pnote">Waiting for the printer to report its slots...</div>';
+    }
+
+    // Drop a spool assigned to a live slot once the printer reports it empty or an RFID spool goes in.
+    function dropPins() {
+      let gone = false;
+      cfg.forEach(function (p) {
+        const lv = NET[p.type] || (liveData.links || {})[p.id] !== "live" ? null : liveByLink(p.id);
+        if (!lv) return;
+        liveSets(lv).forEach(function (set) {
+          const ui = unitAt(p, set.kind, set.rank);
+          if (ui < 0) return;
+          set.trays.forEach(function (t, i) {
+            if ((t.rfid || t.empty) && p.units[ui].slots[i]) { p.units[ui].slots[i] = null; gone = true; }
+          });
+        });
+      });
+      return gone;
     }
 
     function linkedPanel(p) {
@@ -6429,19 +6494,19 @@ MAIN_PAGE = """
       const cr = p.type === "creality" && u.kind === "mmu";
       const n = u.kind === "ext" ? "E" : u.kind === "tool" ? "T" + si : cr ? CFS(si) : u.kind === "mmu" ? si : si + 1;
       const on = act && act.unit === u.kind && act.slot === si;
-      let said = "";
       const cu = cr && lv && (liveData.links || {})[p.id] === "live" ? lv.units.find(function (x) { return x.kind === "cfs"; }) : null;
-      const g = cu && cu.trays[si];
-      if (g && !g.empty) {
-        const mat = s ? String((s.filament || {}).material || "") : "";
-        const off = !!(mat && g.type && !sameMat(mat, g.type));
-        said = '<div class="cfs-said' + (off ? " off" : "") + '"><span class="d" style="background:#' + esc(g.colour || "888888") + '"></span><span>' +
-          (off ? "Printer reports " + esc(g.type) + ", this spool is " + esc(mat) : "Printer reports " + esc([g.type, g.name].filter(Boolean).join(" \u00b7 "))) + '</span></div>';
-      } else if (g) {
-        said = '<div class="cfs-said"><span>Printer reports this slot empty</span></div>';
-      }
-      return '<div class="ams-cell' + (on ? " active" : "") + (cr ? " cfs" : "") + '"' + (auto ? ' title="The active spool in Moonraker"' : "") + '><div class="ams-n">' + n + '</div>' +
+      const said = saidLine(s, cu && cu.trays[si]);
+      return '<div class="ams-cell' + (on ? " active" : "") + (cr ? " col" : "") + '"' + (auto ? ' title="The active spool in Moonraker"' : "") + '><div class="ams-n">' + n + '</div>' +
         x + card + said + (open ? pickerHtml() : "") + '</div>';
+    }
+
+    function saidLine(s, g) {
+      if (!g) return "";
+      if (g.empty) return '<div class="cfs-said"><span>Printer reports this slot empty</span></div>';
+      const mat = s ? String((s.filament || {}).material || "") : "";
+      const off = !!(mat && g.type && !sameMat(mat, g.type));
+      return '<div class="cfs-said' + (off ? " off" : "") + '"><span class="d" style="background:#' + esc(g.colour || "888888") + '"></span><span>' +
+        (off ? "Printer reports " + esc(g.type) + ", this spool is " + esc(mat) : "Printer reports " + esc([g.type, g.name !== g.type && g.name].filter(Boolean).join(" \u00b7 "))) + '</span></div>';
     }
 
     function takenIds() {
@@ -6557,14 +6622,14 @@ MAIN_PAGE = """
         (armed === pk ? "Click Again to Remove" : "Remove Printer") + '</button></div>';
       return '<div class="ams"><div class="ams-h">' + name + '<span class="sub">' + sub + '</span>' + bar + '</div>' +
         (linkOpen === p.id ? linkForm(p) : "") +
-        '<div class="ams-body">' + (live && !kl ? liveUnits(lvl) : units) + headsNote(p) +
+        '<div class="ams-body">' + (live && !kl ? liveUnits(lvl, p, byId) : units) + headsNote(p) +
         (p.type === "creality" && live ? '<div class="ams-note">' + (p.units.some(function (u) { return u.kind === "mmu"; }) ?
         "The CFS tells Spoolio what material and colour is in each slot, but not which Spoolman spool it is. Assign the spool in each slot here, and Spoolio books each slot&#39;s filament to it." :
         "Assign the spool on the toolhead here. Spoolio books each finished print to it.") + '</div>' :
         kl && live ? '<div class="ams-note">' + (hh && !total ? "The gates and their spools come from Happy Hare." :
         (hh ? "The MMU gates come from Happy Hare. " : "") + 'Assign the spool on each toolhead' + (hh ? " here." : " or MMU gate here.") +
         ' Spoolio uses them to book each tool&#39;s filament.') + '</div>' :
-        live ? '' : '<div class="ams-note">A representative view only: built from the spools you&#39;ve assigned. Use Live Link to read the printer itself.</div>') + '</div></div>';
+        live ? '<div class="ams-note">Bambu RFID spools are recognised by the printer. For any other spool, pick it for its slot here and Spoolio takes each print&#39;s filament off that spool.</div>' : '<div class="ams-note">A representative view only: built from the spools you&#39;ve assigned. Use Live Link to read the printer itself.</div>') + '</div></div>';
     }
 
     function progDur(m) {
@@ -6934,8 +6999,7 @@ MAIN_PAGE = """
       } else if (p && act === "add-unit") {
         const kind = el.dataset.kind;
         if (KINDS[kind] && !(["ext", "mmu", "tool"].indexOf(kind) >= 0 && p.units.some(function (u) { return u.kind === kind; }))) {
-          p.units.push({ kind: kind, slots: new Array(KINDS[kind]).fill(null) });
-          p.units.sort(function (x, y) { return RANK[x.kind] - RANK[y.kind]; });
+          addUnit(p, kind);
           changed = true;
         }
       } else if (p && act === "remove-unit") {
@@ -6944,9 +7008,10 @@ MAIN_PAGE = """
       } else if (p && act === "remove-printer") {
         const key = "p:" + p.id;
         if (before === key) { cfg.splice(cfg.indexOf(p), 1); picking = null; changed = true; } else { armed = key; }
-      } else if (p && act === "assign") {
-        const same = picking && picking.p === p.id && picking.u === ui && picking.s === si;
-        picking = same ? null : { p: p.id, u: ui, s: si };
+      } else if (p && (act === "assign" || act === "live-assign")) {
+        const u = act === "assign" ? ui : unitAt(p, el.dataset.k, Number(el.dataset.r), true);
+        const same = picking && picking.p === p.id && picking.u === u && picking.s === si;
+        picking = same ? null : { p: p.id, u: u, s: si };
       } else if (p && act === "clear") {
         p.units[ui].slots[si] = null;
         changed = true;
@@ -7032,7 +7097,7 @@ MAIN_PAGE = """
     });
 
     document.addEventListener("click", function (e) {
-      if (picking && !e.target.closest(".picker") && !e.target.closest('[data-act="assign"]')) {
+      if (picking && !e.target.closest(".picker") && !e.target.closest('[data-act="assign"], [data-act="live-assign"]')) {
         picking = null;
         renderPrinters();
       }
@@ -7506,7 +7571,8 @@ MAIN_PAGE = """
         liveData = data.live;
         const uk = JSON.stringify(data.usage) + liveOn + new Date().toDateString();
         if (data.usage && uk !== usageKey) { usageKey = uk; setUsage(data.usage); }
-        if (cfsSize()) savePrinters();
+        const grew = cfsSize();
+        if (dropPins() || grew) savePrinters();
         if (key !== liveKey && !picking && !renaming && !linkOpen) { liveKey = key; renderPrinters(); }
         renderProgress();
       } else if (data && data.type === "sync_done") {

@@ -824,5 +824,7 @@
  "For Creality K1 and K2 printers on stock firmware. The address is on the printer's screen under Settings > Network. Spoolio only reads from the printer and never sends G-code. If your printer is rooted and runs Moonraker, choose Klipper (Moonraker) instead.": "For Creality K1 and K2 printers on stock firmware. The address is on the printer's screen under Settings > Network. Spoolio only reads from the printer and never sends G-code. If your printer is rooted and runs Moonraker, choose Klipper (Moonraker) instead.",
  "The CFS tells Spoolio what material and colour is in each slot, but not which Spoolman spool it is. Assign the spool in each slot here, and Spoolio books each slot's filament to it.": "The CFS tells Spoolio what material and colour is in each slot, but not which Spoolman spool it is. Assign the spool in each slot here, and Spoolio books each slot's filament to it.",
  "Assign the spool on the toolhead here. Spoolio books each finished print to it.": "Assign the spool on the toolhead here. Spoolio books each finished print to it.",
- "The printer didn't answer. Is it a Creality K1 or K2 on stock firmware?": "The printer didn't answer. Is it a Creality K1 or K2 on stock firmware?"
+ "The printer didn't answer. Is it a Creality K1 or K2 on stock firmware?": "The printer didn't answer. Is it a Creality K1 or K2 on stock firmware?",
+ "Set in AMS Slot": "Set in AMS Slot",
+ "Bambu RFID spools are recognised by the printer. For any other spool, pick it for its slot here and Spoolio takes each print's filament off that spool.": "Bambu RFID spools are recognised by the printer. For any other spool, pick it for its slot here and Spoolio takes each print's filament off that spool."
 }
