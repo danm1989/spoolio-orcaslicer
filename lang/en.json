@@ -248,7 +248,6 @@
  "Group: Manufacturer": "Group: Manufacturer",
  "Group: Material": "Group: Material",
  "Group: None": "Group: None",
- "Happy Hare sets the gates on this printer, so Spoolio left them alone.": "Happy Hare sets the gates on this printer, so Spoolio left them alone.",
  "Hard to Read": "Hard to Read",
  "Heating Bed": "Heating Bed",
  "Heating Nozzle": "Heating Nozzle",
@@ -826,5 +825,6 @@
  "Assign the spool on the toolhead here. Spoolio books each finished print to it.": "Assign the spool on the toolhead here. Spoolio books each finished print to it.",
  "The printer didn't answer. Is it a Creality K1 or K2 on stock firmware?": "The printer didn't answer. Is it a Creality K1 or K2 on stock firmware?",
  "Set in AMS Slot": "Set in AMS Slot",
- "Bambu RFID spools are recognised by the printer. For any other spool, pick it for its slot here and Spoolio takes each print's filament off that spool.": "Bambu RFID spools are recognised by the printer. For any other spool, pick it for its slot here and Spoolio takes each print's filament off that spool."
+ "Bambu RFID spools are recognised by the printer. For any other spool, pick it for its slot here and Spoolio takes each print's filament off that spool.": "Bambu RFID spools are recognised by the printer. For any other spool, pick it for its slot here and Spoolio takes each print's filament off that spool.",
+ "Stop Remapping From Slices": "Stop Remapping From Slices"
 }

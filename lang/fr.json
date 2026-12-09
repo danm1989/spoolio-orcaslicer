@@ -249,7 +249,6 @@
  "Group: Manufacturer": "Grouper : fabricant",
  "Group: Material": "Grouper : matériau",
  "Group: None": "Grouper : aucun",
- "Happy Hare sets the gates on this printer, so Spoolio left them alone.": "Happy Hare règle les portes de cette imprimante, Spoolio n'y a donc pas touché.",
  "Hard to Read": "Difficile à lire",
  "Heating Bed": "Chauffe du plateau",
  "Heating Nozzle": "Chauffe de la buse",
@@ -821,5 +820,6 @@
  "Assign the spool on the toolhead here. Spoolio books each finished print to it.": "Attribuez ici la bobine de la tête. Spoolio y comptabilise chaque impression terminée.",
  "The printer didn't answer. Is it a Creality K1 or K2 on stock firmware?": "L'imprimante n'a pas répondu. Est-ce une Creality K1 ou K2 avec le firmware d'origine ?",
  "Set in AMS Slot": "Défini dans l'emplacement AMS",
- "Bambu RFID spools are recognised by the printer. For any other spool, pick it for its slot here and Spoolio takes each print's filament off that spool.": "L'imprimante reconnaît les bobines RFID Bambu. Pour toute autre bobine, choisissez-la ici pour son emplacement et Spoolio déduira le filament de chaque impression de cette bobine."
+ "Bambu RFID spools are recognised by the printer. For any other spool, pick it for its slot here and Spoolio takes each print's filament off that spool.": "L'imprimante reconnaît les bobines RFID Bambu. Pour toute autre bobine, choisissez-la ici pour son emplacement et Spoolio déduira le filament de chaque impression de cette bobine.",
+ "Stop Remapping From Slices": "Ne plus réattribuer depuis les découpes"
 }

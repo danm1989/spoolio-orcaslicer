@@ -1394,21 +1394,31 @@ def mr_base(host: str) -> str:
     return host if re.match(r"https?://", host) else "http://" + host
 
 
-def mr_get(link: dict, path: str) -> dict:
-    """One Moonraker GET; returns its result."""
+def _mr_open(link: dict, path: str, data: bytes | None = None) -> bytes:
     head = {"X-Api-Key": link["code"]} if link.get("code") else {}
-    req = urllib.request.Request(mr_base(link["ip"]) + path, headers=head)
+    req = urllib.request.Request(mr_base(link["ip"]) + path, data=data, headers=head,
+                                 method="POST" if data is not None else "GET")
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT, context=_tls()) as resp:
-            doc = json.loads(resp.read().decode("utf-8"))
+            return resp.read()
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403):
             raise AuthError("Moonraker refused the API key") from exc
         raise
+
+
+def mr_get(link: dict, path: str) -> dict:
+    """One Moonraker GET; returns its result."""
+    doc = json.loads(_mr_open(link, path).decode("utf-8"))
     res = doc.get("result") if isinstance(doc, dict) else None
     if not isinstance(res, dict):
         raise ValueError("Not a Moonraker reply")
     return res
+
+
+def mr_gcode(link: dict, script: str) -> None:
+    """Run G-code on a Moonraker printer."""
+    _mr_open(link, "/printer/gcode/script?script=" + urllib.parse.quote(script), b"")
 
 
 def _try(get, link: dict, path: str) -> dict:
@@ -5201,15 +5211,20 @@ def heads_fill(slots: list[dict], preset: str, pid: str = "") -> dict | None:
         p = net[0]
         p["orca"] = preset
     with _live_lock:
-        hh = bool((_live["printers"].get(p["id"]) or {}).get("gates"))
+        st = _live["printers"].get(p["id"]) or {}
+        gates = [dict(g) for g in st.get("gates") or []]
+        busy = (st.get("prog") or {}).get("gcode_state") in LIVE_STATES
+    hh = bool(gates)
     unit = None if hh else next((u for u in p["units"] if u["kind"] == "mmu"), None) or \
         next((u for u in p["units"] if u["kind"] == "tool"), None)
     out = {"preset": preset, "printer": p["id"], "time": time.strftime("%H:%M"), "rows": []}
     spools = plate_spools(spool_key()) if spool_key() else None
-    if unit is None or spools is None:
+    if hh or unit is None or spools is None:
         if json.dumps(cfg) != was:
             save_printers(cfg)
-        return dict(out, error="hh" if hh else "unit" if unit is None else "spools")
+        if hh:
+            return hh_remap(out, p["id"], slots, gates, spools, busy)
+        return dict(out, error="unit" if unit is None else "spools")
     placed: set[str] = set()
     for i, slot in enumerate(slots[:len(unit["slots"])]):
         ids = [str(x["id"]) for x in match_spools(slot, spools) if str(x["id"]) not in placed]
@@ -5227,6 +5242,71 @@ def heads_fill(slots: list[dict], preset: str, pid: str = "") -> dict | None:
     if json.dumps(cfg) != was:
         save_printers(cfg)
     log.info("Filled %s from the slice: %s", unit["kind"], ", ".join(f"{r['n']} {r['state']}" for r in out["rows"]))
+    return out
+
+
+def hh_plan(slots: list[dict], gates: list[dict], spools: list[dict] | None) -> tuple[list[dict], dict]:
+    """The Happy Hare gate each sliced tool should use: its spool, else its filament, else material and colour."""
+    ttg = {t: g for g, x in enumerate(gates) for t in x.get("tools") or []}
+    per = parse_presets(cfg().get("presets"))["per"] == "spool"
+    full = [g for g, x in enumerate(gates) if not x["empty"] or x["spool_id"]]
+    new, rows = dict(ttg), []
+    for slot in slots:
+        t = slot["n"] - 1
+        if slot.get("grams", 1) <= 0:
+            continue
+        name = slot["preset"]
+        e = _pmap.get(name.split("/", 2)[-1] if name.startswith("_local/") else name)
+        if e and per:
+            ids = {e["spool"].get("id")}
+        elif e:
+            fid = (e["spool"].get("filament") or {}).get("id")
+            ids = {sp.get("id") for sp in spools or [] if (sp.get("filament") or {}).get("id") == fid} or \
+                {e["spool"].get("id")}
+        else:
+            ids = {sp["id"] for sp in match_spools(slot, spools)} if spools else set()
+        hit = [g for g in full if gates[g]["spool_id"] in ids]
+        if not hit:
+            def near(g: dict) -> bool:
+                d = colour_diff(slot["colour"], g["tray_color"])
+                return _same_mat(slot["material"], g["tray_type"]) and (d is None or d <= COLOUR_TOLERANCE)
+            hit = [g for g in full if not gates[g]["spool_id"] and near(gates[g])]
+        cur = ttg.get(t, -1)
+        state = "kept" if cur in hit else "set" if len(hit) == 1 else "pick" if hit else "none"
+        if t >= len(gates):
+            state = "over"
+        if state == "set":
+            new[t] = hit[0]
+        rows.append({"n": t, "kind": "tool", "state": state, "count": len(hit), "gate": new.get(t, -1), "was": cur,
+                     "colour": slot["colour"], "name": name.split("@")[0].strip() or slot["material"]})
+    return rows, new
+
+
+def hh_remap(out: dict, pid: str, slots: list[dict], gates: list[dict], spools, busy: bool) -> dict:
+    """Point each sliced tool at the Happy Hare gate holding its filament."""
+    rows, new = hh_plan(slots, gates, spools)
+    out.update(hh=True, rows=rows)
+    if not any(r["state"] == "set" for r in rows):
+        return out
+    if busy:
+        return dict(out, error="busy")
+    size = len(gates)
+    cmd = "MMU_TTG_MAP MAP=" + ",".join(str(new.get(t, t)) for t in range(size)) + " QUIET=1"
+    link = (_local.get(pid) or {}).get("link")
+    try:
+        if not link:
+            raise OSError("no live link")
+        mr_gcode(link, cmd)
+    except (AuthError, *MR_ERRORS) as exc:
+        log.warning("Couldn't remap the Happy Hare gates: %s", exc)
+        return dict(out, error="send")
+    with _live_lock:
+        st = _live["printers"].get(pid)
+        if st and st.get("gates"):
+            for g, x in enumerate(st["gates"]):
+                x["tools"] = [t for t in range(size) if new.get(t) == g]
+            st["changed"] = time.monotonic()
+    log.info("Remapped Happy Hare from the slice: %s", cmd)
     return out
 
 
@@ -6555,6 +6635,28 @@ MAIN_PAGE = """
         }).join("") + '</div>';
     }
 
+    function hhNote(h, preset, p) {
+      const stop = '<button class="sbtn ghost" data-act="heads-unbind" data-p="' + esc(p.id) + '">Stop Remapping From Slices</button>';
+      const by = function (st) { return h.rows.filter(function (r) { return r.state === st; }); };
+      const to = function (r) { return "T" + r.n + " \u2192 Gate " + r.gate; };
+      const name = function (r) { return "T" + r.n + " (" + esc(r.name) + ")"; };
+      const set = by("set").map(to);
+      const kept = by("kept").map(to);
+      const pick = by("pick").map(function (r) { return "T" + r.n + " (" + r.count + " gates hold " + esc(r.name) + ")"; });
+      const none = by("none").map(name);
+      const over = by("over").map(name);
+      const head = h.error === "busy" ? "Your slice at " + esc(h.time) + " for " + preset + " needs " + set.join(", ") +
+          ", but the printer is busy, so the Happy Hare map was left alone. Slice again when it&#39;s idle. " :
+        h.error === "send" ? "Couldn&#39;t send " + set.join(", ") + " to Happy Hare. Check the live link and slice again. " :
+        "Matched your slice at " + esc(h.time) + " for " + preset + " to the Happy Hare gates. " +
+          (set.length ? "Remapped " + set.join(", ") + ". " : "");
+      return '<div class="ams-note heads">' + head +
+        (kept.length && !h.error ? kept.join(", ") + (kept.length === 1 ? " was" : " were") + " already right. " : "") +
+        (pick.length ? "Set the gate on the printer for " + pick.join(", ") + ". " : "") +
+        (none.length ? "No gate holds " + none.join(", ") + ". " : "") +
+        (over.length ? "Happy Hare has no tool for " + over.join(", ") + ". " : "") + stop + '</div>';
+    }
+
     function headsNote(p) {
       if (!heads || !NET[p.type]) return "";
       const preset = "&ldquo;" + esc(heads.preset) + "&rdquo;";
@@ -6565,9 +6667,9 @@ MAIN_PAGE = """
       if (heads.printer !== p.id) return "";
       const stop = '<button class="sbtn ghost" data-act="heads-unbind" data-p="' + esc(p.id) + '">Stop Filling From Slices</button>';
       const what = function (r) { return r.kind === "mmu" ? "Gate " + r.n : "T" + r.n; };
+      if (heads.hh) return hhNote(heads, preset, p);
       if (heads.error) {
-        return '<div class="ams-note heads">' + (heads.error === "hh" ? "Happy Hare sets the gates on this printer, so Spoolio left them alone." :
-          heads.error === "unit" ? "Add a toolhead or MMU so Spoolio can fill it from your slices." :
+        return '<div class="ams-note heads">' + (heads.error === "unit" ? "Add a toolhead or MMU so Spoolio can fill it from your slices." :
           "Couldn&#39;t reach your spool source, so the toolheads weren&#39;t filled from the slice.") + stop + '</div>';
       }
       const set = heads.rows.filter(function (r) { return r.state === "set" || r.state === "kept"; }).map(what);
