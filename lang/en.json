@@ -826,5 +826,6 @@
  "The printer didn't answer. Is it a Creality K1 or K2 on stock firmware?": "The printer didn't answer. Is it a Creality K1 or K2 on stock firmware?",
  "Set in AMS Slot": "Set in AMS Slot",
  "Bambu RFID spools are recognised by the printer. For any other spool, pick it for its slot here and Spoolio takes each print's filament off that spool.": "Bambu RFID spools are recognised by the printer. For any other spool, pick it for its slot here and Spoolio takes each print's filament off that spool.",
- "Stop Remapping From Slices": "Stop Remapping From Slices"
+ "Stop Remapping From Slices": "Stop Remapping From Slices",
+ "OrcaSlicer asked whether Spoolio may use this address. Click Allow in its prompt and try again. If it keeps happening, restart OrcaSlicer, or turn on Full Access under Plugins > Spoolio > Config.": "OrcaSlicer asked whether Spoolio may use this address. Click Allow in its prompt and try again. If it keeps happening, restart OrcaSlicer, or turn on Full Access under Plugins > Spoolio > Config."
 }

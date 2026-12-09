@@ -472,7 +472,7 @@ def get_spools(spoolman_url: str) -> dict:
         return {"ok": False, "error": error}
     except Exception as exc:
         _report("Spool list", str(exc), exc_info=True)
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": err_text(exc)}
     if not isinstance(data, list) or not all(isinstance(sp, dict) for sp in data):
         error = f"Spoolman at {spoolman_url} sent a spool list Spoolio doesn't understand"
         _report("Spool list", error)
@@ -503,7 +503,7 @@ def ping(spoolman_url: str) -> dict:
         return {"ok": False, "error": error}
     except Exception as exc:
         log.exception("Connection test failed")
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": err_text(exc)}
     version = data.get("version", "unknown")
     log.info("Connected to Spoolman %s at %s", version, spoolman_url)
     return {"ok": True, "version": version}
@@ -691,7 +691,7 @@ def bambu_sign_in(data: dict) -> dict:
             reply, cookies = _bambu_post(region, LOGIN_PATH, {"account": account, "code": code})
         return _after_login(region, account, reply, cookies)
     except BambuError as exc:
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": err_text(exc)}
     except Exception:
         log.exception("Bambu sign-in failed")
         return {"ok": False, "error": "Sign in failed. The Spoolio log has the details"}
@@ -799,7 +799,7 @@ def bambu_fetch() -> dict:
                 "account": auth["account"]}
     except Exception as exc:
         log.exception("Bambu Cloud request failed")
-        return {"ok": False, "error": str(exc), "account": auth["account"]}
+        return {"ok": False, "error": err_text(exc), "account": auth["account"]}
     spools = [spool for spool in map(map_bambu, hits) if spool]
     seen = sorted({(sp["ams"]["printer"], str(sp["ams"]["unit"]), str(sp["ams"]["slot"]))
                    for sp in spools if "ams" in sp})
@@ -2765,12 +2765,42 @@ def spoolman_unuse(spool_id: int, grams: float) -> None:
     _spool_cache["time"] = 0.0
 
 
+AUDIT_TEXT = ("OrcaSlicer asked whether Spoolio may use this address. Click Allow in its prompt and try again. "
+              "If it keeps happening, restart OrcaSlicer, or turn on Full Access under Plugins > Spoolio > Config.")
+
+
+def err_text(exc: Exception) -> str:
+    """The error to show, with OrcaSlicer's permission refusals explained."""
+    m = str(exc)
+    return AUDIT_TEXT if isinstance(exc, PermissionError) and "audited operation" in m else m
+
+
+def net_hosts() -> list[str]:
+    """Every address Spoolio talks to, as scheme://host, for OrcaSlicer's permission request."""
+    s = cfg()
+    urls = [s.get("spoolman_url") or ""]
+    saved = s.get("printers") if isinstance(s.get("printers"), dict) else {}
+    urls += [mr_base(p["ip"]) for v in saved.values() for p in parse_printers(v) if p.get("ip")]
+    if AUTH_FILE.exists():
+        urls.append(BAMBU_HOSTS.get(read_auth().get("region") or "", BAMBU_HOSTS["global"]))
+    out = []
+    for u in urls:
+        try:
+            parts = urllib.parse.urlsplit(u)
+            host = parts.scheme in ("http", "https") and parts.hostname
+        except ValueError:
+            host = None
+        if host and f"{parts.scheme}://{host}" not in out:
+            out.append(f"{parts.scheme}://{host}")
+    return out
+
+
 def _spoolman_error(exc: Exception) -> str:
     if isinstance(exc, urllib.error.HTTPError):
         return f"Spoolman refused it (HTTP {exc.code})"
     if isinstance(exc, urllib.error.URLError):
         return f"Could not reach Spoolman ({exc.reason})"
-    return str(exc)
+    return err_text(exc)
 
 
 def sm_req(method: str, path: str, body: object = None):
@@ -4787,7 +4817,7 @@ def get_release() -> dict:
         error = f"Could not reach GitHub ({exc.reason})"
     except Exception as exc:
         log.exception("Update check failed")
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": err_text(exc)}
     else:
         version = str(data.get("tag_name", "")).lstrip("v")
         log.info("Latest release is %s", version)
@@ -10869,7 +10899,7 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
             result = load_spools()
         except Exception as exc:
             log.exception("Spool refresh failed")
-            result = {"ok": False, "error": str(exc)}
+            result = {"ok": False, "error": err_text(exc)}
         self.post_message({"type": "spools", "low_stock_grams": parse_low(cfg().get("low_stock_grams")),
                            "weight_display": weight_mode(), "show_cart": cart_on(),
                            "spool_columns": spool_columns(), "can_edit": source() == "spoolman",
@@ -10963,7 +10993,7 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
                 info = bambu_ping() if src == "bambu" else ping(url)
             except Exception as exc:
                 log.exception("Connection test failed")
-                info = {"ok": False, "error": str(exc)}
+                info = {"ok": False, "error": err_text(exc)}
             finally:
                 self._testing = False
             if src == "bambu":
@@ -11040,7 +11070,7 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
                         result["newer"] = is_newer(result["version"], PLUGIN_VERSION)
                 except Exception as exc:
                     log.exception("Update check failed")
-                    result = {"ok": False, "error": str(exc)}
+                    result = {"ok": False, "error": err_text(exc)}
                 finally:
                     self._checking_update = False
                 self._settings_post({"type": "update_result", **result})
@@ -11102,6 +11132,13 @@ if _SLICING:
 @orca.plugin
 class SpoolioPlugin(orca.base):
     def register_capabilities(self):
+        # A Yes on OrcaSlicer's runtime prompt covers one exact URL; asked here, it covers the whole host.
+        try:
+            hosts = net_hosts()
+            if hosts and hasattr(orca, "request_permissions"):
+                orca.request_permissions(network=hosts)
+        except Exception:
+            log.exception("Couldn't ask OrcaSlicer for network access")
         orca.register_capability(SpoolioPage)
         if _SLICING:
             orca.register_capability(SpoolioSliceSync)
