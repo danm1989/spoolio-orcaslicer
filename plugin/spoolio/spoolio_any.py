@@ -3451,7 +3451,10 @@ def build_presets(c: dict, spools: list, only: str = "",
     ons = [p for p in printers_cfg() if c["printers"].get(p["id"], {}).get("on") and c["printers"][p["id"]]["group"] in groups]
     prs = [(p, groups[c["printers"][p["id"]]["group"]]) for p in ons if not only or p["id"] == only]
     pat = c.get("name") or PNAME
-    has = lambda k: "{" + k + "}" in pat.lower()
+
+    def has(k):
+        return "{" + k + "}" in pat.lower()
+
     tail = len(ons) > 1 and not has("printer")
     sv = c["per"] == "spool"
     live = [sp for sp in spools if isinstance(sp, dict) and isinstance(sp.get("filament"), dict)
@@ -4557,8 +4560,10 @@ def usage_skip(entry_id: str, back: bool = False) -> None:
 
 def usage_retry() -> dict:
     """Resends bookings that Spoolman refused or couldn't take."""
-    key = lambda: {(e["id"], r["slot"]) for e in usage_load()["prints"] if e.get("state") == "pending"
-                   for r in e.get("rows") or [] if r.get("state") == "error" and r.get("try")}
+    def key():
+        return {(e["id"], r["slot"]) for e in usage_load()["prints"] if e.get("state") == "pending"
+                for r in e.get("rows") or [] if r.get("state") == "error" and r.get("try")}
+
     with _usage_lock:
         was = key()
     for i in {k[0] for k in was}:
