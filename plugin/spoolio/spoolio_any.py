@@ -3705,8 +3705,8 @@ def presets_info(want: object = None) -> dict:
             for k, vals in (e.get("extra") or {}).items():
                 if k in TEMP_PREVIEW_KEYS or k in e["os"]:
                     continue
-                txt = ", ".join(vals)
-                rows.append([k, txt if len(txt) <= 60 else txt[:57] + "..."])
+                txt = ", ".join(fs_show(v) for v in vals)
+                rows.append([fs_label(k), txt if len(txt) <= 60 else txt[:57] + "..."])
             rows.append(["Based On", j["inherits"]])
             if c["name"] != saved["name"]:
                 was = build_presets({**c, "name": saved["name"]}, spools, first["id"])
@@ -3796,7 +3796,25 @@ def _extra_orca_val(raw: object) -> list[str] | None:
         return items or None
     if isinstance(val, dict):
         return None
-    return [str(val)]
+    return _unser(str(val))
+
+
+def _unser(s: str) -> list[str]:
+    """Text copied from OrcaSlicer's own format ("a\\nb";"c", maybe escaped once more) as plain values."""
+    t = s.strip()
+    while t.startswith('\\"') and t.endswith('\\"'):
+        try:
+            t = json.loads('"' + t + '"').strip()
+        except ValueError:
+            break
+    if not (len(t) > 1 and t[0] == '"' and t[-1] == '"'):
+        # A one-line Spoolman text box can't hold a line break, so \n typed there means one.
+        return [s.replace("\\n", "\n") if "\n" not in s else s]
+    q = r'"((?:[^"\\]|\\.)*)"'
+    if not re.fullmatch(rf"{q}(\s*[;,]\s*{q})*", t, re.S):
+        return [s]
+    esc = {"n": "\n", "r": "\r", "t": "\t"}
+    return [re.sub(r"\\(.)", lambda m: esc.get(m[1], m[1]), x, flags=re.S) for x in re.findall(q, t, re.S)]
 
 
 def _orca_base(base: str, key: str):
@@ -3841,7 +3859,7 @@ def _orca_fits(base: object, val: list[str], key: str = "") -> bool:
         rx = r"[01]"
     elif key in ORCA_PCT:
         rx = DEC_RX + "%?"
-    elif b and all(x == "nil" or re.fullmatch(DEC_RX, x) for x in b):
+    elif b and not str(base).lstrip().startswith('"') and all(x == "nil" or re.fullmatch(DEC_RX, x) for x in b):
         rx = DEC_RX
     else:
         return True
