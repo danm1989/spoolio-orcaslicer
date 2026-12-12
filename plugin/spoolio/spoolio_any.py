@@ -4012,7 +4012,7 @@ def fs_scan() -> list[dict]:
         items.append({"id": f"{e['json']['name']}|{k}", "k": k, "label": fs_label(k), "new": nv, "old": ov,
                       "nshow": fs_show(nv), "oshow": fs_show(ov), "base": (e["os"].get(k) or (None, None))[1],
                       "preset": e["json"]["name"], "printer": e["printer"]["name"],
-                      "ent": "spool" if spool else "filament", "eid": sp.get("id") if spool else f.get("id"),
+                      "ent": "spool" if spool else "filament", "eid": sp.get("id") if spool else f.get("id"), "fid": f.get("id"),
                       "name": str(f.get("name") or f"Spool #{sp.get('id')}"), "c": _first_hex(f)})
     return items[:40]
 
@@ -4030,6 +4030,9 @@ def fs_check(items: list[dict]) -> dict:
         x["clash"] = cur is not None and cur != x["base"] and cur != x["new"]
         x["sm"] = cur
         x["smshow"] = fs_show(cur) if cur is not None else ""
+    own = _fs_own(items) if parse_presets(cfg().get("presets"))["extra_map"] else {}
+    for x in items:
+        x["own"] = own.get(x["id"])
     if c["clash"] == "spoolman":
         items = [x for x in items if not x["clash"]]
     elif c["clash"] == "orca":
@@ -4039,12 +4042,55 @@ def fs_check(items: list[dict]) -> dict:
     return {"items": items, "auto": c["auto"], "scope": c["scope"]}
 
 
+def _own_val(new: str, ft: str):
+    """An OrcaSlicer value as the user's own Spoolman field holds it, or None when it doesn't fit."""
+    v = _unser(new)
+    if ft == "text":
+        return v[0] if len(v) == 1 else new
+    if len(v) != 1:
+        return None
+    if ft == "boolean" and v[0] in ("0", "1"):
+        return v[0] == "1"
+    if ft == "integer" and re.fullmatch(r"-?\d+", v[0]):
+        return int(v[0])
+    if ft == "float" and re.fullmatch(DEC_RX, v[0]):
+        return float(v[0])
+    return None
+
+
+def _fs_own(items: list[dict]) -> dict:
+    """{item id: [entity, id, value]} for edits a same-named field the user made in Spoolman can hold."""
+    defs = {}
+    for ent in ("spool", "filament"):
+        try:
+            defs[ent] = {f.get("key"): f.get("field_type") for f in sm_req("GET", f"field/{ent}") or [] if isinstance(f, dict)}
+        except Exception as exc:
+            log.warning("Couldn't read Spoolman's %s fields: %s", ent, exc)
+            defs[ent] = {}
+    out = {}
+    for x in items:
+        k = x["k"]
+        for ent in (("spool", "filament") if x["ent"] == "spool" else ("filament",)):
+            ft = defs[ent].get(k)
+            if not ft or k == OS_KEY:
+                continue
+            eid = x["eid"] if ent == x["ent"] else x.get("fid")
+            v = _own_val(x["new"], ft)
+            if eid and v is not None:
+                out[x["id"]] = [ent, eid, v]
+            break
+    return out
+
+
 def _fs_write(ent: str, eid, fn) -> None:
-    _fields(ent, {OS_KEY: ("OrcaSlicer Settings", "text")})
     raw = (sm_req("GET", f"{ent}/{eid}") or {}).get("extra") or {}
     m = _os(raw)
+    was = json.dumps(m, sort_keys=True)
     fn(m)
     m = {sc: x for sc, x in m.items() if x}
+    if json.dumps(m, sort_keys=True) == was:
+        return
+    _fields(ent, {OS_KEY: ("OrcaSlicer Settings", "text")})
     sm_patch(f"{ent}/{eid}", {"extra": _extra_raw({OS_KEY: json.dumps(m, sort_keys=True) if m else ""}, raw)})
 
 
@@ -4059,12 +4105,23 @@ def fs_apply(pick: object, never: bool = False) -> dict:
         return {"ok": True, "n": 0, "never": True}
     try:
         by: dict = {}
+        mine: dict = {}
         for x in items:
             by.setdefault((x["ent"], x["eid"]), []).append(x)
+            if pick[x["id"]] == "all" and x.get("own"):
+                ent, eid, v = x["own"]
+                mine.setdefault((ent, eid), {})[x["k"]] = v
+        for (ent, eid), vals in mine.items():
+            raw = (sm_req("GET", f"{ent}/{eid}") or {}).get("extra") or {}
+            sm_patch(f"{ent}/{eid}", {"extra": _extra_raw(vals, raw)})
+            log.info("Saved %s to your own Spoolman %s fields", ", ".join(sorted(vals)), ent)
         for (ent, eid), xs in by.items():
             def edit(m, xs=xs):
                 for x in xs:
-                    if pick[x["id"]] == "all":
+                    if pick[x["id"]] == "all" and x.get("own"):
+                        for sc in ("*", x["printer"]):
+                            m.get(sc, {}).pop(x["k"], None)
+                    elif pick[x["id"]] == "all":
                         m.setdefault("*", {})[x["k"]] = x["new"]
                         m.get(x["printer"], {}).pop(x["k"], None)
                     else:
@@ -8993,6 +9050,7 @@ EDITOR_CSS = """
   #pc .fst s { color: var(--orca-muted); }
   #pc .fst .ar { color: var(--orca-accent); padding: 0 4px; }
   #pc .fst code { display: block; color: var(--orca-muted); font: 11px ui-monospace, Consolas, monospace; }
+  #pc .fst .fso { display: block; color: var(--orca-accent, #00ae42); font-size: 11px; }
   #pc .fsg { display: inline-flex; border: 1px solid var(--orca-border); border-radius: 6px; overflow: hidden; font-size: 11.5px; }
   #pc .fsg button { background: transparent; color: var(--orca-fg); border: 0; border-right: 1px solid var(--orca-border); padding: 4px 9px; font: inherit; cursor: pointer; white-space: nowrap; }
   #pc .fsg button:last-child { border-right: 0; }
@@ -9468,7 +9526,7 @@ EDITOR_JS = r"""
       '<p style="margin-top:0">' + (ok.length ? "You changed a Spoolio preset in OrcaSlicer. Save the changes to Spoolman so they come back at the next Spoolio sync." : "These settings changed in OrcaSlicer and in Spoolman since the last sync. Pick the value to keep.") + '</p>' +
       '<div class="fsh"><span class="d" style="background:#' + esc(x0.c || "555555") + '"></span><b>' + esc(x0.preset) + '</b></div>' +
       (ok.length ? '<div class="fst"><table><tr><th>Setting</th><th>Change</th><th>Use For</th></tr>' + ok.map(function (x) {
-        return '<tr><td>' + esc(x.label) + '<code>' + esc(x.k) + '</code></td><td class="v"><s>' + esc(x.oshow || "-") + '</s><span class="ar">&rarr;</span><b>' + esc(x.nshow) + '</b></td><td>' + sc(x) + '</td></tr>';
+        return '<tr><td>' + esc(x.label) + '<code>' + esc(x.k) + '</code>' + (x.own && fsP[x.id] === "all" ? '<small class="fso">Saves to your own Spoolman field</small>' : "") + '</td><td class="v"><s>' + esc(x.oshow || "-") + '</s><span class="ar">&rarr;</span><b>' + esc(x.nshow) + '</b></td><td>' + sc(x) + '</td></tr>';
       }).join("") + '</table></div>' : "") +
       cl.map(function (x) {
         return '<div class="fcf"><div class="h">' + esc(x.label) + '</div><div style="color:var(--orca-muted);font-size:12px">It\'s <b>' + esc(x.nshow) + '</b> in OrcaSlicer and <b>' + esc(x.smshow) + '</b> in Spoolman.' +
