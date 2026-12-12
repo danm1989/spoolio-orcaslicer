@@ -1,3 +1,37 @@
+## [0.15.0] - 2026-12-12
+
+Spoolio now comes in more languages, works with Creality K1 and K2 printers on stock firmware, and can book spools without RFID tags straight from their AMS slot.
+
+### Added
+- Added a Language picker in Settings > Appearance. German, Spanish and French translations are included but a big caveat that they're via a translation engine so I apologise if they are not grammatically correct (please feel free to offer an improvement via GitHub), Translations are plain JSON files in the `lang` folder, so fixes and new languages can come in as pull requests (see `lang/README.md`).
+
+- Added a Creality Print printer type for K1 and K2 printers on stock firmware. It only needs the printer's address. Spoolio shows the print's live progress, sizes the CFS to the slots the printer reports, and books usage from the file weight the printer gives, falling back to the slice when it doesn't give one. Spools are assigned to CFS slots by hand, and each slot shows what the printer says is loaded. If your printer is rooted and runs Moonraker, keep using the Klipper type.
+
+- Added the option to assign a spool without an RFID tag to an AMS slot on the Printer tab. Spoolio then shows its usage there and books the filament to that spool when a print finishes. Bambu RFID spools are still recognised by the printer, and the slot is freed up when it's emptied or an RFID spool is loaded.
+
+- Added Happy Hare gate remapping for Klipper printers. When you slice a print, Spoolio will find the gate holding each filament's spool (or the same filament, or failing that the same material and colour) and sends `MMU_TTG_MAP`, so each tool prints from the right gate. It leaves the map alone while the printer is busy, and if more than one gate matches it tells you which tools to set on the printer yourself. Stop Remapping From Slices turns it off.
+
+- Added Ignore Material Suffixes under Base Presets. Turn it on and spools like PLA Silk or PETG-HS use your PLA or PETG base preset. It's off by default (#13 (@Christanoid)).
+
+### Changed
+- A "+" in a material name is now ignored when picking base presets, so PLA+ spools use your PLA presets (#13 (@Christanoid)).
+
+- Messages, toasts and step subtitles now use sentence case. Buttons, labels and headings stay in Title Case.
+
+- The live printer connection does a lot less work while you print. Settings and the RFID tag list are cached, and Recent Bookings only redraws when something changes. This should offer a modest performance boost.
+
+- Sync All Settings now saves an All Printers change into your own Spoolman field when you have one named after that OrcaSlicer setting and Map Matching is on. It used to go into OrcaSlicer Settings, which then overrode your field. This Printer Only changes still go into OrcaSlicer Settings.
+
+### Fixed
+- Fixed an issue where Test Connection or Check for Updates stayed stuck after an error.
+
+- Fixed an issue on the Snapmaker U1 where a whole print was booked to the spool on T0. Its firmware was built on an older version that only gave the total weight, so Spoolio now reads the grams for each filament from the G-code instead (#14 (@michaelluibl-cloud)).
+
+- Fixed saving tuning values failing with "audited operation urllib.Request without permission" on OrcaSlicer 2.5. Spoolio now asks OrcaSlicer for access to your Spoolman and printer addresses when it loads, so one Allow covers each address. If OrcaSlicer still blocks a request, Spoolio tells you what to do instead of showing the raw error (#15 (@npa62)).
+  - Note: It is recommended that you allow full permissions to Spoolio under `Plugins > Spoolio > Permissions` and click the slider to allow all. This would automatically allow any future prompts or new connection requests to Spoolman. However, it does effectively allow Spoolio to run 'un-sandboxed' so if security is a concern for you then best to leave this one switched off and you can approve each request as and when it's made.
+
+- Fixed multi-line values in Spoolman extra fields, like the adaptive pressure advance model, coming into OrcaSlicer with stray quotes and `\n` in them. Real line breaks, `\n` typed in a one-line field, and values copied from OrcaSlicer Settings all work now.
+
 ## [0.14.1] - 2026-12-02
 
 ### Added
