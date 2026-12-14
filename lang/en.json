@@ -828,5 +828,11 @@
  "Set in AMS Slot": "Set in AMS Slot",
  "Bambu RFID spools are recognised by the printer. For any other spool, pick it for its slot here and Spoolio takes each print's filament off that spool.": "Bambu RFID spools are recognised by the printer. For any other spool, pick it for its slot here and Spoolio takes each print's filament off that spool.",
  "Stop Remapping From Slices": "Stop Remapping From Slices",
- "OrcaSlicer asked whether Spoolio may use this address. Click Allow in its prompt and try again. If it keeps happening, restart OrcaSlicer, or turn on Full Access under Plugins > Spoolio > Config.": "OrcaSlicer asked whether Spoolio may use this address. Click Allow in its prompt and try again. If it keeps happening, restart OrcaSlicer, or turn on Full Access under Plugins > Spoolio > Config."
+ "OrcaSlicer asked whether Spoolio may use this address. Click Allow in its prompt and try again. If it keeps happening, restart OrcaSlicer, or turn on Full Access under Plugins > Spoolio > Config.": "OrcaSlicer asked whether Spoolio may use this address. Click Allow in its prompt and try again. If it keeps happening, restart OrcaSlicer, or turn on Full Access under Plugins > Spoolio > Config.",
+ "Separate Values per Nozzle Type": "Separate Values per Nozzle Type",
+ "For printers with Standard and High Flow nozzles. OrcaSlicer uses the column for the nozzle picked in its printer settings.": "For printers with Standard and High Flow nozzles. OrcaSlicer uses the column for the nozzle picked in its printer settings.",
+ "All Nozzles": "All Nozzles",
+ "Not on this printer": "Not on this printer",
+ "The most specific value wins: printer and nozzle, then printer, then nozzle, then All. Empty boxes use the value to their left.": "The most specific value wins: printer and nozzle, then printer, then nozzle, then All. Empty boxes use the value to their left.",
+ "Fills these in from the filament preset selected in OrcaSlicer, every nozzle type at once.": "Fills these in from the filament preset selected in OrcaSlicer, every nozzle type at once."
 }

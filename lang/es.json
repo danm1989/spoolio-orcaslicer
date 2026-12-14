@@ -823,5 +823,11 @@
  "Set in AMS Slot": "Fijado en la ranura del AMS",
  "Bambu RFID spools are recognised by the printer. For any other spool, pick it for its slot here and Spoolio takes each print's filament off that spool.": "La impresora reconoce las bobinas RFID de Bambu. Para cualquier otra bobina, elígela aquí para su ranura y Spoolio descontará de ella el filamento de cada impresión.",
  "Stop Remapping From Slices": "Dejar de reasignar al laminar",
- "OrcaSlicer asked whether Spoolio may use this address. Click Allow in its prompt and try again. If it keeps happening, restart OrcaSlicer, or turn on Full Access under Plugins > Spoolio > Config.": "OrcaSlicer ha preguntado si Spoolio puede usar esta dirección. Pulsa Permitir en su aviso y vuelve a intentarlo. Si sigue pasando, reinicia OrcaSlicer o activa el acceso completo en Plugins > Spoolio > Config."
+ "OrcaSlicer asked whether Spoolio may use this address. Click Allow in its prompt and try again. If it keeps happening, restart OrcaSlicer, or turn on Full Access under Plugins > Spoolio > Config.": "OrcaSlicer ha preguntado si Spoolio puede usar esta dirección. Pulsa Permitir en su aviso y vuelve a intentarlo. Si sigue pasando, reinicia OrcaSlicer o activa el acceso completo en Plugins > Spoolio > Config.",
+ "Separate Values per Nozzle Type": "Valores distintos por tipo de boquilla",
+ "For printers with Standard and High Flow nozzles. OrcaSlicer uses the column for the nozzle picked in its printer settings.": "Para impresoras con boquillas Standard y High Flow. OrcaSlicer usa la columna de la boquilla elegida en los ajustes de la impresora.",
+ "All Nozzles": "Todas las boquillas",
+ "Not on this printer": "No en esta impresora",
+ "The most specific value wins: printer and nozzle, then printer, then nozzle, then All. Empty boxes use the value to their left.": "Gana el valor más concreto: impresora y boquilla, luego impresora, luego boquilla y luego Todas. Las casillas vacías usan el valor de su izquierda.",
+ "Fills these in from the filament preset selected in OrcaSlicer, every nozzle type at once.": "Los rellena desde el perfil de filamento elegido en OrcaSlicer, todos los tipos de boquilla a la vez."
 }

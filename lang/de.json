@@ -823,5 +823,11 @@
  "Set in AMS Slot": "Im AMS-Slot gesetzt",
  "Bambu RFID spools are recognised by the printer. For any other spool, pick it for its slot here and Spoolio takes each print's filament off that spool.": "Bambu-RFID-Spulen erkennt der Drucker selbst. Wähle für jede andere Spule hier ihren Slot, dann zieht Spoolio das Filament jedes Drucks von dieser Spule ab.",
  "Stop Remapping From Slices": "Nicht mehr aus dem Slicen zuordnen",
- "OrcaSlicer asked whether Spoolio may use this address. Click Allow in its prompt and try again. If it keeps happening, restart OrcaSlicer, or turn on Full Access under Plugins > Spoolio > Config.": "OrcaSlicer hat gefragt, ob Spoolio diese Adresse verwenden darf. Klicke in der Abfrage auf Erlauben und versuche es erneut. Wenn es weiter passiert, starte OrcaSlicer neu oder aktiviere Vollzugriff unter Plugins > Spoolio > Config."
+ "OrcaSlicer asked whether Spoolio may use this address. Click Allow in its prompt and try again. If it keeps happening, restart OrcaSlicer, or turn on Full Access under Plugins > Spoolio > Config.": "OrcaSlicer hat gefragt, ob Spoolio diese Adresse verwenden darf. Klicke in der Abfrage auf Erlauben und versuche es erneut. Wenn es weiter passiert, starte OrcaSlicer neu oder aktiviere Vollzugriff unter Plugins > Spoolio > Config.",
+ "Separate Values per Nozzle Type": "Eigene Werte je Düsentyp",
+ "For printers with Standard and High Flow nozzles. OrcaSlicer uses the column for the nozzle picked in its printer settings.": "Für Drucker mit Standard- und High-Flow-Düsen. OrcaSlicer nimmt die Spalte der Düse, die in den Druckereinstellungen gewählt ist.",
+ "All Nozzles": "Alle Düsen",
+ "Not on this printer": "Nicht an diesem Drucker",
+ "The most specific value wins: printer and nozzle, then printer, then nozzle, then All. Empty boxes use the value to their left.": "Der genaueste Wert gilt: Drucker und Düse, dann Drucker, dann Düse, dann Alle. Leere Felder nehmen den Wert links davon.",
+ "Fills these in from the filament preset selected in OrcaSlicer, every nozzle type at once.": "Füllt sie aus dem in OrcaSlicer gewählten Filamentprofil aus, alle Düsentypen auf einmal."
 }
