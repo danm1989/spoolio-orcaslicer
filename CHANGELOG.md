@@ -1,3 +1,17 @@
+## [0.16.0] - 2026-12-14
+
+Advanced Tuning can now hold a value for each nozzle type. A printer with Standard and High Flow nozzles gets the flow ratio, max volumetric speed and pressure advance that suit the nozzle fitted.
+
+### Added
+- Added Separate Values per Nozzle Type to the Tuning step in Edit Spool. When it's on, each nozzle type your printers have, like Standard and High Flow, gets its own column next to All Nozzles, and OrcaSlicer uses the column for the nozzle picked in its printer settings. An empty box uses the All Nozzles value, or the base preset's own value for that nozzle if All Nozzles is empty too.
+
+- Added the same nozzle columns to Pressure Advance by Printer. Spoolio uses the most specific value it has: printer and nozzle first, then printer, then nozzle, then All. A printer with only one nozzle type shows "Not on this printer" in those columns.
+
+- After a slice, Spoolio offers a changed value for one nozzle to that nozzle's column only, for example "Max Volumetric Speed (High Flow)". Save From OrcaSlicer fills in every nozzle type at once.
+
+### Changed
+- Tuning values without nozzle values still apply to every nozzle. Nozzle values go in new Spoolman extra fields ending in `_nozzles`, such as `filament_max_volumetric_speed_nozzles`, which Spoolio creates the first time you use one. Pressure advance for a printer and nozzle goes in `pressure_advance_printers_nozzles`, so Pressure Advance by Printer keeps its old format and older versions of Spoolio still read it.
+
 ## [0.15.0] - 2026-12-12
 
 Spoolio now comes in more languages, works with Creality K1 and K2 printers on stock firmware, and can book spools without RFID tags straight from their AMS slot.
