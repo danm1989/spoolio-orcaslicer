@@ -1,3 +1,23 @@
+## [0.17.0] - 2026-12-15
+
+Spoolio has a redesigned navigation bar. Every page now sits in one row of easy to find tabs.
+
+### Added
+- Added an Appearance tab next to Settings, so themes, fonts, layout and language are one click away.
+
+- Added a live print chip to the top right. It shows the printer, how far along the print is and the time left, plus how many other printers are printing. It follows the Show Print Progress setting.
+
+- Added a source button to the top right. Its status coded, i.e. green when Spoolio can reach Spoolman or Bambu Cloud and red when it can't. Hover over it to see the source, its address and when your spools were last updated. When the source can't be reached, Try Again runs a Sync.
+
+- Added the number of spools to the Spools tab.
+
+### Changed
+- The tabs are now a single row with an icon for each page. Settings is a tab instead of a button, and the header is shorter, which leaves more room for your spools.
+
+- Picking Spools, Printer or Stats while you're in Settings or Appearance leaves without saving, the same as Cancel.
+
+- In narrow windows, tabs you're not on show only their icon. Hover over one to see its name.
+
 ## [0.16.0] - 2026-12-14
 
 Advanced Tuning can now hold a value for each nozzle type. A printer with Standard and High Flow nozzles gets the flow ratio, max volumetric speed and pressure advance that suit the nozzle fitted.
