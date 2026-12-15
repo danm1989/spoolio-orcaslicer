@@ -829,5 +829,12 @@
  "All Nozzles": "Todas las boquillas",
  "Not on this printer": "No en esta impresora",
  "The most specific value wins: printer and nozzle, then printer, then nozzle, then All. Empty boxes use the value to their left.": "Gana el valor más concreto: impresora y boquilla, luego impresora, luego boquilla y luego Todas. Las casillas vacías usan el valor de su izquierda.",
- "Fills these in from the filament preset selected in OrcaSlicer, every nozzle type at once.": "Los rellena desde el perfil de filamento elegido en OrcaSlicer, todos los tipos de boquilla a la vez."
+ "Fills these in from the filament preset selected in OrcaSlicer, every nozzle type at once.": "Los rellena desde el perfil de filamento elegido en OrcaSlicer, todos los tipos de boquilla a la vez.",
+ "Connected": "Conectado",
+ "Can't Reach It": "Sin conexión",
+ "Updated just now.": "Actualizado ahora mismo.",
+ "Updated {n} min ago.": "Actualizado hace {n} min.",
+ "Last updated just now.": "Última actualización: ahora mismo.",
+ "Last updated {n} min ago.": "Última actualización hace {n} min.",
+ "Try Again": "Reintentar"
 }

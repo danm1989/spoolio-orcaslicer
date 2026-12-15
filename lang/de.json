@@ -829,5 +829,12 @@
  "All Nozzles": "Alle Düsen",
  "Not on this printer": "Nicht an diesem Drucker",
  "The most specific value wins: printer and nozzle, then printer, then nozzle, then All. Empty boxes use the value to their left.": "Der genaueste Wert gilt: Drucker und Düse, dann Drucker, dann Düse, dann Alle. Leere Felder nehmen den Wert links davon.",
- "Fills these in from the filament preset selected in OrcaSlicer, every nozzle type at once.": "Füllt sie aus dem in OrcaSlicer gewählten Filamentprofil aus, alle Düsentypen auf einmal."
+ "Fills these in from the filament preset selected in OrcaSlicer, every nozzle type at once.": "Füllt sie aus dem in OrcaSlicer gewählten Filamentprofil aus, alle Düsentypen auf einmal.",
+ "Connected": "Verbunden",
+ "Can't Reach It": "Nicht erreichbar",
+ "Updated just now.": "Gerade aktualisiert.",
+ "Updated {n} min ago.": "Vor {n} Min. aktualisiert.",
+ "Last updated just now.": "Zuletzt gerade eben aktualisiert.",
+ "Last updated {n} min ago.": "Zuletzt vor {n} Min. aktualisiert.",
+ "Try Again": "Erneut versuchen"
 }

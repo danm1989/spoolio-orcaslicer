@@ -834,5 +834,12 @@
  "All Nozzles": "All Nozzles",
  "Not on this printer": "Not on this printer",
  "The most specific value wins: printer and nozzle, then printer, then nozzle, then All. Empty boxes use the value to their left.": "The most specific value wins: printer and nozzle, then printer, then nozzle, then All. Empty boxes use the value to their left.",
- "Fills these in from the filament preset selected in OrcaSlicer, every nozzle type at once.": "Fills these in from the filament preset selected in OrcaSlicer, every nozzle type at once."
+ "Fills these in from the filament preset selected in OrcaSlicer, every nozzle type at once.": "Fills these in from the filament preset selected in OrcaSlicer, every nozzle type at once.",
+ "Connected": "Connected",
+ "Can't Reach It": "Can't Reach It",
+ "Updated just now.": "Updated just now.",
+ "Updated {n} min ago.": "Updated {n} min ago.",
+ "Last updated just now.": "Last updated just now.",
+ "Last updated {n} min ago.": "Last updated {n} min ago.",
+ "Try Again": "Try Again"
 }

@@ -829,5 +829,12 @@
  "All Nozzles": "Toutes les buses",
  "Not on this printer": "Pas sur cette imprimante",
  "The most specific value wins: printer and nozzle, then printer, then nozzle, then All. Empty boxes use the value to their left.": "La valeur la plus précise l'emporte : imprimante et buse, puis imprimante, puis buse, puis Toutes. Une case vide reprend la valeur à sa gauche.",
- "Fills these in from the filament preset selected in OrcaSlicer, every nozzle type at once.": "Les remplit depuis le profil de filament choisi dans OrcaSlicer, tous les types de buse d'un coup."
+ "Fills these in from the filament preset selected in OrcaSlicer, every nozzle type at once.": "Les remplit depuis le profil de filament choisi dans OrcaSlicer, tous les types de buse d'un coup.",
+ "Connected": "Connecté",
+ "Can't Reach It": "Injoignable",
+ "Updated just now.": "Mis à jour à l'instant.",
+ "Updated {n} min ago.": "Mis à jour il y a {n} min.",
+ "Last updated just now.": "Dernière mise à jour à l'instant.",
+ "Last updated {n} min ago.": "Dernière mise à jour il y a {n} min.",
+ "Try Again": "Réessayer"
 }

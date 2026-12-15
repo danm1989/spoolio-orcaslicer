@@ -6102,9 +6102,11 @@ MAIN_PAGE = """
     </div>
   </div><!--/header-->
   <div id="tabs" class="tabs">
-    <button data-tab="spools" class="on">Spools</button>
-    <button data-tab="printer" id="tab-printer">Printer<span id="tab-dot" hidden></span></button>
-    <button data-tab="stats" id="tab-stats" hidden>Stats</button>
+    <button data-tab="spools" class="on" title="Spools"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg><span class="lb">Spools</span><span id="tab-count" class="cnt" hidden></span></button>
+    <button data-tab="printer" id="tab-printer" title="Printer"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M9 12h6v4H9z"/></svg><span class="lb">Printer</span><span id="tab-dot" hidden></span></button>
+    <button data-tab="stats" id="tab-stats" hidden title="Stats"><svg viewBox="0 0 24 24"><path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/></svg><span class="lb">Stats</span></button>
+    <button data-tab="appearance" class="nav-set" title="Appearance"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7.5" r="1"/><circle cx="14.5" cy="7.5" r="1"/></svg><span class="lb">Appearance</span></button>
+    <button data-tab="settings" class="nav-set" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span class="lb">Settings</span></button>
   </div>
   <div id="page-spools">
   <div class="listbar">
@@ -7064,6 +7066,11 @@ MAIN_PAGE = """
       const hide = progress.idle === "hide";
       const busy = list.filter(function (lv) { return hide ? PROG_LIVE.indexOf(lv.job.state) >= 0 : PROG_STATES[lv.job.state]; });
       const idle = hide ? [] : list.filter(function (lv) { return !PROG_STATES[lv.job.state]; });
+      if (window.navProg) navProg(list.filter(function (lv) { return PROG_LIVE.indexOf(lv.job.state) >= 0; }).map(function (lv) {
+        const j = lv.job, prep = PROG_STATES[j.state][2] === "prep";
+        return { name: lv.name, pct: prep ? null : Math.max(0, Math.min(100, j.pct || 0)), state: PROG_STATES[j.state][0],
+          left: !prep && j.left !== null && j.left !== undefined ? progDur(j.left) : "" };
+      }));
       if (!busy.length && !idle.length) { progSlot.innerHTML = ""; return; }
       const idleRow = function (lv, title) {
         return '<div class="pj-idle">' + (title ? "<b>Print Progress</b>" : "") + '<span class="pj-chip idle">Idle</span>' +
@@ -7093,7 +7100,7 @@ MAIN_PAGE = """
     }
     setInterval(pollLive, 5000);
     setInterval(function () {
-      if (liveOn && (usage.enabled || canEdit) && tab !== "printer") orca.postMessage({ type: "live" });
+      if (liveOn && (usage.enabled || canEdit || progress.on) && tab !== "printer") orca.postMessage({ type: "live" });
     }, 30000);
 
     let lastView = "";
@@ -7104,10 +7111,8 @@ MAIN_PAGE = """
       if (lastView && view !== lastView) pgIn(document.getElementById("page-" + view), order.indexOf(view) < order.indexOf(lastView));
       lastView = view;
       const onPrinter = view === "printer";
-      tabsEl.hidden = !showTab && !stOn;
       printerBtn.hidden = !showTab;
       statsBtn.hidden = !stOn;
-      if (stOn) printerBtn.style.removeProperty("border-right"); else printerBtn.style.setProperty("border-right", "0", "important");
       document.getElementById("page-spools").hidden = view !== "spools";
       document.getElementById("page-printer").hidden = !onPrinter;
       statsEl.hidden = view !== "stats";
@@ -7115,11 +7120,9 @@ MAIN_PAGE = """
       plateEl.classList.toggle("on-printer", showTab);
       if (onPrinter) pollLive();
       if (view === "stats") { if (!stData) renderStats(); askStats(); }
-      tabsEl.querySelectorAll("button").forEach(function (b) {
-        b.classList.toggle("on", b.dataset.tab === view);
-      });
-      if (window.glide) requestAnimationFrame(function () { glide(tabsEl); });
+      if (window.navOn) navOn(view);
     }
+    window.navMain = updateTabs;
 
     function askStats() {
       orca.postMessage({ type: "stats", period: stPeriod });
@@ -7300,7 +7303,7 @@ MAIN_PAGE = """
 
     tabsEl.addEventListener("click", function (e) {
       const b = e.target.closest("button");
-      if (!b) return;
+      if (!b || b.classList.contains("nav-set")) return;
       tab = b.dataset.tab;
       try { localStorage.setItem("spoolio.tab", tab); } catch (err) {}
       updateTabs();
@@ -7829,6 +7832,7 @@ MAIN_PAGE = """
         return true;
       });
       statusEl.className = "";
+      if (window.navCount) navCount(allSpools.length);
       statusEl.textContent = filtered.length + " of " + allSpools.length + " spool" +
         (allSpools.length === 1 ? "" : "s") + (syncedAt ? " \u00b7 Synced " + syncedAt : "");
       filtered.sort(function (a, b) {
@@ -7847,15 +7851,17 @@ MAIN_PAGE = """
       }
     }
 
-    let lastSpools = "";
+    let lastSpools = "", liveAsked = false;
     function render(payload) {
       const key = payload.ok ? JSON.stringify(payload) : "";
       if (key && key === lastSpools) return;
       lastSpools = key;
+      if (window.navSrc) navSrc(payload);
       if (!payload.ok) {
         statusEl.textContent = payload.error || "Unknown error";
         statusEl.className = "error";
         listEl.innerHTML = "";
+        if (window.navCount) navCount(0);
         return;
       }
       allSpools = payload.spools || [];
@@ -7867,6 +7873,7 @@ MAIN_PAGE = """
       if (Array.isArray(payload.printers)) cfg = payload.printers;
       if (typeof payload.show_printer_tab === "boolean") showTab = payload.show_printer_tab;
       liveOn = payload.live_ok === true;
+      if (liveOn && !liveAsked) { liveAsked = true; orca.postMessage({ type: "live" }); }
       if (payload.usage) setUsage(payload.usage);
       if (payload.progress) progress = payload.progress;
       if (payload.stats) stats = payload.stats;
@@ -8665,6 +8672,12 @@ SETTINGS_PAGE = """
 """
 
 
+def src_where() -> str:
+    if source() == "bambu":
+        return ""
+    return re.sub(r"^https?://", "", cfg().get("spoolman_url", "")).rstrip("/")
+
+
 def main_html() -> str:
     return _fill(
         MAIN_PAGE,
@@ -8767,40 +8780,78 @@ def _scope_css(css: str, root: str) -> str:
 # Pinned to the top and outside both views, so the logo and title never move when
 # switching. !important stops OrcaSlicer's own button styling repainting the buttons.
 TAB_HEADER_CSS = """
-  #app-header, #app-header * { font-family: __FONT__; }
+  #app-header, #app-header *, #nav-card, #nav-card * { font-family: __FONT__; }
   #app-header {
-    position: fixed; top: 0; left: 0; right: 0; z-index: 100; height: 76px; box-sizing: border-box;
-    display: flex; align-items: center; gap: 12px; padding: 0 12px;
+    position: fixed; top: 0; left: 0; right: 0; z-index: 100; height: 56px; box-sizing: border-box;
+    display: flex; align-items: center; gap: 6px; padding: 0 16px;
     background: var(--orca-bg); border-bottom: 1px solid var(--orca-border);
   }
-  #app-header img.logo { width: 52px; height: 52px; flex-shrink: 0; }
-  #app-header h2 {
-    flex: 1; min-width: 0; margin: 0; font-size: 20px; font-weight: 700; color: var(--orca-fg);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  #app-header .header-actions { display: flex; flex-shrink: 0; }
+  #app-header img.logo { width: 30px; height: 30px; flex-shrink: 0; }
+  #app-header h2 { flex: 0 1 auto; min-width: 0; margin: 0 16px 0 2px; font-size: 17px; font-weight: 700; color: var(--orca-fg); white-space: nowrap; }
   #app-header button, #app-header button:hover, #app-header button:focus, #app-header button:active {
-    color: var(--orca-accent-fg) !important; background: var(--orca-accent) !important;
-    border: 1px solid var(--orca-accent) !important; box-shadow: none !important;
-    border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 700;
+    box-shadow: none !important; cursor: pointer; font-size: 13px; font-weight: 700;
   }
-  #app-header h2 { flex: 0 1 auto; }
-  #app-header .header-actions { margin-left: auto; }
-  #app-header .tabs { display: inline-flex; margin: 0 0 0 20px; border: 1px solid var(--orca-border); border-radius: 8px; overflow: hidden; }
+  #app-header #tabs-main { display: flex; align-self: stretch; align-items: center; min-width: 0; }
+  #app-header #tabs-set, #app-header #settings-btn { display: none !important; }
+  #app-header .tabs { display: flex; align-items: center; gap: 4px; margin: 0; border: 0; border-radius: 0; overflow: visible; }
   #app-header .tabs[hidden] { display: none; }
   #app-header .tabs button, #app-header .tabs button:hover, #app-header .tabs button:focus, #app-header .tabs button:active {
-    color: var(--orca-fg) !important; background: transparent !important; border: 0 !important;
-    border-right: 1px solid var(--orca-border) !important; border-radius: 0 !important;
-    padding: 7px 20px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px;
+    color: var(--orca-muted) !important; background: transparent !important; border: 0 !important; border-radius: 8px !important;
+    font-size: 14px; font-weight: 600; white-space: nowrap;
   }
-  #app-header .tabs button:last-child { border-right: 0 !important; }
+  #app-header .tabs button[hidden] { display: none; }
+  #app-header .tabs button:hover { color: var(--orca-fg) !important; }
   #app-header .tabs button.on, #app-header .tabs button.on:hover, #app-header .tabs button.on:focus, #app-header .tabs button.on:active {
     color: var(--orca-accent-fg) !important; background: var(--orca-accent) !important;
   }
-  #app-header #tab-dot { display: inline-block; width: 8px; height: 8px; margin-left: 7px; border-radius: 50%; background: #e0a030; }
+  #app-header .tabs.glide button.on, #app-header .tabs.glide button.on:hover { background: transparent !important; }
+  #app-header .tabs.glide .ind { top: 50%; bottom: auto; height: 34px; margin-top: -17px; border-radius: 8px; }
+  #app-header .tabs button svg { width: 16px; height: 16px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  #app-header .cnt { font-size: 11px; font-weight: 700; line-height: 16px; padding: 0 6px; border-radius: 9px; border: 1px solid var(--orca-border); }
+  #app-header .tabs button.on .cnt { border-color: color-mix(in srgb, var(--orca-accent-fg) 50%, transparent); }
+  #app-header .cnt[hidden] { display: none; }
+  #app-header #tab-dot { display: inline-block; width: 8px; height: 8px; margin-left: -1px; border-radius: 50%; background: #e0a030; }
   #app-header #tab-dot[hidden] { display: none; }
-  #app-header #settings-btn { padding: 7px 16px; }
-  #app-header #feedback { padding: 6px; line-height: 0; }
+  #app-header .header-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-shrink: 0; }
+  #app-header .header-actions > span { display: flex; align-items: center; gap: 8px; }
+  #app-header .header-actions > span.view-hidden { display: none !important; }
+  #nav-prog { display: inline-flex; align-items: center; gap: 7px; height: 32px; box-sizing: border-box; padding: 0 12px 0 9px; border-radius: 16px;
+    border: 1px solid var(--orca-border); background: color-mix(in srgb, var(--orca-fg) 4%, transparent); color: var(--orca-fg) !important;
+    font-size: 12.5px; font-weight: 700; white-space: nowrap; cursor: default; }
+  #nav-prog[hidden] { display: none; }
+  #nav-prog .ring { width: 18px; height: 18px; border-radius: 50%; flex-shrink: 0;
+    background: conic-gradient(var(--orca-accent) calc(var(--p, 0) * 1%), color-mix(in srgb, var(--orca-fg) 14%, transparent) 0);
+    -webkit-mask: radial-gradient(circle, transparent 5px, #000 5.5px); mask: radial-gradient(circle, transparent 5px, #000 5.5px); }
+  #nav-prog b { color: var(--orca-accent); }
+  #nav-prog .mt { color: var(--orca-muted); font-weight: 500; }
+  #nav-prog .more { padding: 0 6px; border-radius: 8px; line-height: 17px; font-size: 11px; color: var(--orca-muted); background: color-mix(in srgb, var(--orca-fg) 9%, transparent); }
+  #app-header .icon-b, #app-header .icon-b:hover, #app-header .icon-b:focus, #app-header #feedback, #app-header #feedback:hover, #app-header #feedback:focus {
+    position: relative; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; box-sizing: border-box;
+    line-height: 0; border-radius: 8px; color: var(--orca-fg) !important; background: transparent !important; border: 1px solid var(--orca-border) !important;
+  }
+  #app-header .icon-b.open { border-color: var(--orca-accent) !important; background: color-mix(in srgb, var(--orca-accent) 12%, transparent) !important; }
+  #app-header .icon-b svg, #app-header #feedback svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  #nav-src .sd { position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: #3fb950; box-shadow: 0 0 0 2px var(--orca-bg); }
+  #nav-src.bad .sd { background: #e5605c; }
+  #nav-src.wait .sd { background: var(--orca-muted); }
+  #nav-card { position: fixed; top: 54px; z-index: 130; width: 250px; box-sizing: border-box; padding: 12px 14px; border-radius: 8px;
+    background: var(--orca-bg); border: 1px solid var(--orca-border); box-shadow: 0 10px 30px rgba(0, 0, 0, .4);
+    font-size: 12.5px; line-height: 1.5; color: var(--orca-muted); animation: pc-fade .16s ease-out; }
+  #nav-card[hidden] { display: none; }
+  #nav-card::before { content: ""; position: absolute; top: -6px; right: 12px; width: 10px; height: 10px; background: var(--orca-bg);
+    border-left: 1px solid var(--orca-border); border-top: 1px solid var(--orca-border); transform: rotate(45deg); }
+  #nav-card .h { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; font-size: 13.5px; font-weight: 700; color: var(--orca-fg); }
+  #nav-card .h i { width: 8px; height: 8px; border-radius: 50%; background: #3fb950; }
+  #nav-card .st { margin-left: auto; font-size: 12px; color: #3fb950; }
+  #nav-card.bad .h i { background: #e5605c; }
+  #nav-card.bad .st { color: #e5605c; }
+  #nav-card .u { color: var(--orca-fg); opacity: .75; word-break: break-all; }
+  #nav-card button { margin-top: 10px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--orca-border); background: transparent;
+    color: var(--orca-fg); font: inherit; font-weight: 600; cursor: pointer; }
+  #nav-card button:hover { border-color: var(--orca-accent); }
+  @media (max-width: 1100px) { #nav-prog .mt { display: none; } }
+  @media (max-width: 960px) { #app-header .tabs button:not(.on) .lb { display: none; } #app-header h2 { display: none; } }
 """
 
 
@@ -8954,6 +9005,98 @@ TAB_BRIDGE = """
     pgT.set(el, setTimeout(function () { el.classList.remove("pg-r", "pg-l"); }, 900));
   };
 
+  var navWant = null, navT = 0, navS = null, navP = [];
+  function navIn() { return !document.getElementById("view-settings").classList.contains("view-hidden"); }
+  window.navOn = function (t) {
+    var bar = document.getElementById("tabs");
+    if (!bar) return;
+    if (navIn() && t !== "appearance" && t !== "settings") {
+      var sb = document.querySelector("#tabs-set button.on");
+      t = sb && sb.dataset.st === "appearance" ? "appearance" : "settings";
+    }
+    bar.querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b.dataset.tab === t); });
+    navProgShow();
+    if (window.glide) requestAnimationFrame(function () { glide(bar); });
+  };
+  window.navPick = function (t) { navWant = t; };
+  window.navTake = function () { var t = navWant; navWant = null; return t; };
+  window.navCount = function (n) {
+    var c = document.getElementById("tab-count");
+    if (!c) return;
+    c.textContent = n;
+    c.hidden = !n;
+  };
+  function navProgShow() {
+    var el = document.getElementById("nav-prog"), on = document.querySelector("#tabs button.on");
+    el.hidden = !navP.length || (on && on.dataset.tab === "printer");
+  }
+  window.navProg = function (list) {
+    navP = list;
+    var el = document.getElementById("nav-prog"), j = list[0];
+    if (j) el.innerHTML = '<span class="ring" style="--p:' + (j.pct || 0) + '"></span>' + esc(j.name) + ' ' +
+      (j.pct === null ? '<span class="mt">' + esc(j.state) + '</span>' : '<b>' + j.pct + '%</b>' + (j.left ? '<span class="mt">' + esc(j.left) + ' <span>left</span></span>' : "")) +
+      (list.length > 1 ? '<span class="more">+' + (list.length - 1) + '</span>' : "");
+    navProgShow();
+  };
+  window.navSrc = function (d) {
+    navS = { ok: !!d.ok, name: d.src_name || navS && navS.name || "Spoolman", where: d.src_where !== undefined ? d.src_where : navS && navS.where || "",
+      at: d.ok ? Date.now() : navS && navS.at || 0 };
+    var b = document.getElementById("nav-src");
+    b.classList.remove("wait");
+    b.classList.toggle("bad", !navS.ok);
+    b.setAttribute("aria-label", navS.name + ": " + (navS.ok ? "Connected" : "Can't Reach It"));
+    if (!document.getElementById("nav-card").hidden) navCard(true);
+  };
+  function navAgo() {
+    var m = Math.floor((Date.now() - navS.at) / 60000);
+    return m < 1 ? "just now" : m + " min ago";
+  }
+  function navCard(on) {
+    var c = document.getElementById("nav-card"), b = document.getElementById("nav-src");
+    clearTimeout(navT);
+    if (!on || !navS) { c.hidden = true; b.classList.remove("open"); return; }
+    c.className = navS.ok ? "" : "bad";
+    c.innerHTML = '<div class="h"><i></i>' + esc(navS.name) + '<span class="st">' + (navS.ok ? "Connected" : "Can't Reach It") + '</span></div>' +
+      (navS.where ? '<div class="u">' + esc(navS.where) + '</div>' : "") +
+      (navS.ok ? '<div>Updated ' + navAgo() + '.</div>' :
+        (navS.at ? '<div>Last updated ' + navAgo() + '.</div>' : "") +
+        '<button data-a="retry">Try Again</button>');
+    c.hidden = false;
+    b.classList.add("open");
+    var r = b.getBoundingClientRect();
+    c.style.left = Math.max(8, r.right - c.offsetWidth) + "px";
+    c.style.top = (r.bottom + 10) + "px";
+  }
+  function navLater() { clearTimeout(navT); navT = setTimeout(function () { navCard(false); }, 220); }
+  document.addEventListener("DOMContentLoaded", function () {
+    var b = document.getElementById("nav-src"), c = document.getElementById("nav-card");
+    b.addEventListener("mouseenter", function () { navCard(true); });
+    b.addEventListener("mouseleave", navLater);
+    b.addEventListener("click", function () { navCard(c.hidden); });
+    c.addEventListener("mouseenter", function () { clearTimeout(navT); });
+    c.addEventListener("mouseleave", navLater);
+    c.addEventListener("click", function (e) {
+      if (!e.target.closest('[data-a="retry"]')) return;
+      navCard(false);
+      document.getElementById("sync-btn").click();
+    });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") navCard(false); });
+    document.getElementById("tabs").addEventListener("click", function (e) {
+      var t = e.target.closest("button");
+      if (!t) return;
+      var set = t.classList.contains("nav-set"), st = t.dataset.tab === "appearance" ? "appearance" : "general";
+      if (set && navIn()) {
+        var sb = document.querySelector('#tabs-set button[data-st="' + st + '"]');
+        if (sb && !sb.classList.contains("on")) sb.click();
+      } else if (set) {
+        navWant = st;
+        document.getElementById("settings-btn").click();
+      } else if (navIn()) {
+        window.__spoolio.settings.postMessage({ type: "cancel" });
+      }
+    });
+  });
+
   window.glide = function (bar) {
     if (!bar || !bar.offsetWidth) return;
     var on = bar.querySelector("button.on:not([hidden])"), ind = bar.querySelector(".ind");
@@ -8979,7 +9122,7 @@ TAB_BRIDGE = """
     document.getElementById("view-main").classList.toggle("view-hidden", settings);
     document.getElementById("view-settings").classList.toggle("view-hidden", !settings);
     document.getElementById("actions-main").classList.toggle("view-hidden", settings);
-    document.getElementById("tabs-main").classList.toggle("view-hidden", settings);
+    if (!settings && window.navMain) navMain();
     document.getElementById("actions-settings").classList.toggle("view-hidden", !settings);
     if (!settings) return;
     // Reset the form to the saved values each time Settings is opened, so
@@ -10458,6 +10601,7 @@ LOOK_JS = r"""
   }
   function tab(t) {
     $$("#tabs-set button").forEach(function (b) { b.classList.toggle("on", b.dataset.st === t); });
+    if (window.navOn) navOn(t === "appearance" ? "appearance" : "settings");
     if (window.glide) glide($("#tabs-set .tabs"));
     $("#view-settings").classList.toggle("ap-on", t === "appearance");
     window.scrollTo(0, 0);
@@ -10510,7 +10654,7 @@ LOOK_JS = r"""
     if (d.appearance) saved = d.appearance;
     cur = cp(saved);
     sync();
-    if (on) tab("general");
+    if (on) tab((window.navTake && navTake()) || "general");
   });
   sync();
 """
@@ -10979,7 +11123,7 @@ def tab_html(initial_view: str, c: dict) -> str:
 <script>window.__spoolioI18n = {lang};{I18N_JS}</script>
 <style>
   html, body {{ height: 100%; margin: 0; background: var(--orca-bg); overscroll-behavior-x: none; }}
-  body {{ box-sizing: border-box; padding-top: 76px; color: var(--orca-fg); }}
+  body {{ box-sizing: border-box; padding-top: 56px; color: var(--orca-fg); }}
   .view-hidden {{ display: none !important; }}
   #view-settings {{ min-height: 100%; max-width: 1100px; }}
 {_fill(TAB_HEADER_CSS, FONT=FONT_STACK)}
@@ -10996,13 +11140,16 @@ def tab_html(initial_view: str, c: dict) -> str:
 <body>
 <div id="app-header">
   {LOGO_IMG}<h2>Spoolio</h2>
-  <span id="tabs-main" class="{_hidden(not on_main)}">{tabs_bar}</span>
+  <span id="tabs-main">{tabs_bar}</span>
   <span id="tabs-set" class="{_hidden(on_main)}">{set_tabs}</span>
   <div class="header-actions">
+    <div id="nav-prog" role="status" title="Print Progress" hidden></div>
+    <button id="nav-src" class="icon-b wait" aria-label="Spool source"><svg viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="7" rx="1.8"/><rect x="3.5" y="13" width="17" height="7" rx="1.8"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h5M11 16.5h5"/></svg><i class="sd"></i></button>
     <span id="actions-main" class="{_hidden(not on_main)}">{settings_button}</span>
     <span id="actions-settings" class="{_hidden(on_main)}">{feedback_button}</span>
   </div>
 </div>
+<div id="nav-card" hidden></div>
 <div id="view-main" class="view {_hidden(not on_main)}">{main_body}</div>
 <div id="view-settings" class="view {_hidden(on_main)}">{settings_view}</div>
 <script>{TAB_BRIDGE}</script>
@@ -11177,6 +11324,7 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
                 "type": "spools",
                 "ok": False,
                 "error": NO_URL,
+                "src_name": source_name(),
             })
             return
         if self._refreshing:
@@ -11203,6 +11351,7 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
         self.post_message({"type": "spools", "low_stock_grams": parse_low(cfg().get("low_stock_grams")),
                            "weight_display": weight_mode(), "show_cart": cart_on(),
                            "spool_columns": spool_columns(), "can_edit": source() == "spoolman",
+                           "src_name": source_name(), "src_where": src_where(),
                            **printer_state(), **result})
         return result
 
