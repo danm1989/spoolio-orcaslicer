@@ -9553,7 +9553,7 @@ EDITOR_JS = r"""
       rows = fils().map(function (f) { var c = cnt(f.id); return { k: "mine:" + f.id, c: f.c, n: f.n, s: [f.v, f.m, plural(c, "Spool")].filter(Boolean).join(" · "), f: f }; });
       rows = rows.filter(function (r) { return !q || (r.n + " " + r.s).toLowerCase().indexOf(q.toLowerCase()) >= 0; });
     } else {
-      if (cat.q !== q && !cat.busy) find(q);
+      if (cat.q !== q && !cat.busy && !ct) find(q);
       rows = cat.items.map(function (f) { return { k: "cat:" + f.x, c: f.c, n: f.n, s: [f.v, f.m, f.w ? f.w + " g" + (f.sw ? " on a " + f.sw + " g Spool" : "") : ""].filter(Boolean).join(" · "), f: f }; });
       if (cat.busy) empty = "Searching…"; else if (cat.err) empty = esc(cat.err);
     }
@@ -9809,7 +9809,7 @@ EDITOR_JS = r"""
         tset2(o, d.t, v);
       }
       if (d.x) { var f = fields().filter(function (x) { return x.key === d.x; })[0]; if (f) S.extra[d.x] = xval(f, t.value); }
-      if (d.q) { q = t.value; if (src === "cat") { clearTimeout(ct); ct = setTimeout(function () { find(q); draw(); }, 350); } }
+      if (d.q) { q = t.value; if (src === "cat") { clearTimeout(ct); ct = setTimeout(function () { ct = null; find(q); keep(function () {}); }, 350); } }
     });
   });
   pc.addEventListener("change", function (e) { var d = e.target.dataset; if (d.x && e.target.tagName === "SELECT") { S.extra[d.x] = e.target.value; draw(); } });
@@ -9986,7 +9986,7 @@ EDITOR_JS = r"""
     } else if (m.type === "editor") {
       if (m.ok) D = m;
       if (D && S && (S.use == null || (mode === "edit" && M && same(S.use, M.use)))) { S.use = mode === "edit" ? (D.use[cur] || []).slice() : []; if (M) M.use = S.use.slice(); }
-      if (mode) { fillX(); draw(); }
+      if (mode) keep(fillX);
     } else if (m.type === "catalogue") {
       if (m.q !== cat.q) return;
       cat.busy = false; cat.items = m.items || []; cat.more = !!m.more; cat.err = m.ok ? "" : m.error;
@@ -9995,7 +9995,7 @@ EDITOR_JS = r"""
         auto = null;
         if (hit) fromFil(hit, "cat"); else src = "new";
       }
-      if (mode === "add") draw();
+      if (mode === "add") keep(function () {});
     } else if (m.type === "spool_saved") {
       saved(m);
     } else if (m.type === "live" && pc.hidden && !document.getElementById("view-main").classList.contains("view-hidden")) {
