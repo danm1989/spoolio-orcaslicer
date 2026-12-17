@@ -2857,7 +2857,7 @@ def _fil(f: dict) -> dict:
     return {"id": f.get("id"), "v": (f.get("vendor") or {}).get("name") or "", "n": f.get("name") or "",
             "m": f.get("material") or "", "c": _first_hex(f), "w": f.get("weight"), "sw": f.get("spool_weight"),
             "d": f.get("density"), "dia": f.get("diameter"), "e": f.get("settings_extruder_temp"),
-            "b": f.get("settings_bed_temp"), "t": _tvals(f.get("extra"))}
+            "b": f.get("settings_bed_temp"), "t": _tvals(f.get("extra")), "os": _os(f.get("extra"))}
 
 
 def _ext(f: dict) -> dict:
@@ -2879,13 +2879,14 @@ def editor_data() -> dict:
     out = []
     for f in sorted(fields, key=lambda x: (x.get("order") or 0, x.get("name") or "")):
         if isinstance(f, dict) and f.get("key") and f.get("field_type") in FIELD_TYPES \
-                and f["key"] not in TUNE_KEYS | NZ_KEYS | SZ_KEYS and f["key"] not in TUNE_OLD.values() and f["key"] not in (PA_BY, PA_BYN):
+                and f["key"] not in TUNE_KEYS | NZ_KEYS | SZ_KEYS | {OS_KEY} and f["key"] not in TUNE_OLD.values() and f["key"] not in (PA_BY, PA_BYN):
             out.append({"key": f["key"], "name": f.get("name") or f["key"], "type": f["field_type"],
                         "unit": f.get("unit") or "", "choices": f.get("choices") or [],
                         "multi": bool(f.get("multi_choice"))})
     return {"ok": True, "fields": out, "cur": CUR_SIGNS.get(code, code),
             "vendors": sorted({v.get("name") for v in vendors if isinstance(v, dict) and v.get("name")}, key=str.lower),
-            "filaments": [_fil(f) for f in fils if isinstance(f, dict) and not f.get("archived")], **_use_data()}
+            "filaments": [_fil(f) for f in fils if isinstance(f, dict) and not f.get("archived")], **_use_data(),
+            "fsn": FS_NAMES}
 
 
 def _use_data() -> dict:
@@ -2896,6 +2897,7 @@ def _use_data() -> dict:
     pnz = {p["name"]: n for p in prs if len(n := _snap["nz"].get(c["printers"][p["id"]].get("group") or "", [])) > 1}
     szs = {_nsz(n) for p in prs for n in _snap["groups"].get(c["printers"][p["id"]].get("group") or "", [])} - {""}
     return {"use_printers": prs if c["on"] else [], "use": c["use"],
+            "fs": c["on"] and c["sync"]["on"] and source() == "spoolman",
             "tune": {"on": tn, "per": c["per"], "printers": [p["name"] for p in prs], "pnz": pnz,
                      "nozzles": [n for n in NZ_ORDER if any(n in v for v in pnz.values())],
                      "sizes": sorted(szs, key=float) if len(szs) > 1 else [],
@@ -3018,6 +3020,19 @@ def spool_save(d: dict) -> dict:
             tune_save("spool", sid, tn["spool"])
     except Exception as exc:
         log.warning("Saving tuning to Spoolman failed: %s", exc)
+        return {"ok": False, "error": _sm_err(exc), "id": sid}
+    osd = d.get("os") if isinstance(d.get("os"), dict) else {}
+    try:
+        n = 0
+        for ent, key, eid in (("filament", "fil", fid), ("spool", "spool", sid)):
+            if isinstance(osd.get(key), dict) and eid:
+                new = _os({OS_KEY: json.dumps(osd[key])})
+                _fs_write(ent, eid, lambda m, new=new: (m.clear(), m.update(new)))
+                n += 1
+        if n:
+            _bg(presets_sync, None, True)
+    except Exception as exc:
+        log.warning("Saving OrcaSlicer settings to Spoolman failed: %s", exc)
         return {"ok": False, "error": _sm_err(exc), "id": sid}
     if isinstance(d.get("use"), list):
         ids = [str(i)[:32] for i in d["use"][:8]]
@@ -4075,6 +4090,10 @@ def _apply_os(d: dict, m: dict, pns: set, size: str, base: str, own: set) -> dic
 def fs_list(per: str) -> list[dict]:
     """Filaments (or spools) with OrcaSlicer settings stored in Spoolman."""
     url = cfg().get("spoolman_url", "")
+    c = parse_presets(cfg().get("presets"))
+    own = {t[3] for t in TUNE if c["tune"]["on"] and c["tune"]["keys"][t[0]]}
+    if "pressure_advance" in own:
+        own.add("enable_pressure_advance")
     if _spool_cache["url"] != url or not url:
         return []
     out, seen = [], set()
@@ -4089,7 +4108,7 @@ def fs_list(per: str) -> list[dict]:
             seen.add((ent, h.get("id")))
             nm = " ".join(x for x in ((f.get("vendor") or {}).get("name"), f.get("name") or f.get("material")) if x) or "Filament"
             out.append({"ent": ent, "id": h.get("id"), "c": _first_hex(f), "name": f"Spool #{sp.get('id')} · {nm}" if ent == "spool" else nm,
-                        "rows": [{"sc": sc, "k": k, "label": fs_label(k), "v": fs_show(v)}
+                        "rows": [{"sc": sc, "k": k, "label": fs_label(k), "v": fs_show(v), "own": k in own}
                                  for sc in sorted(m, key=lambda x: (x != "*", x)) for k, v in sorted(m[sc].items())]})
     return out
 
@@ -4519,7 +4538,14 @@ def _tune_push() -> None:
     time.sleep(NOTICE_DELAY)
     page = _plate["page"]
     if page is not None:
-        page.post_message({"type": "tune", "items": tune_items()})
+        items = tune_items()
+        page.post_message({"type": "tune", "items": items})
+        if items:
+            n = len(items)
+            txt = (f"Spoolio: {n} tuning value{'s' if n != 1 else ''} changed in OrcaSlicer. "
+                   "Open the Spoolio tab to save {0} to Spoolman.".format("them" if n != 1 else "it"))
+            if not is_repeat(txt):
+                push_notice("info", txt)
 
 
 _tix: dict = {"src": None, "all": set(), "live": {}}
@@ -9319,6 +9345,17 @@ EDITOR_CSS = """
   #pc .nz-sw.on .t i { left: 18px; background: #fff; }
   #pc .nz-sw b { display: block; } #pc .nz-sw small { display: block; color: var(--orca-muted); font-size: 12px; margin-top: 2px; }
   #pc .nz { display: grid; gap: 8px 12px; align-items: center; }
+  #pc .ost { display: grid; gap: 6px; margin: 0 0 14px; }
+  #pc .osr { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 28px; gap: 10px; align-items: center; }
+  #pc .osl { min-width: 0; }
+  #pc .osl code { display: block; color: var(--orca-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+  #pc .osv.ro { color: var(--orca-muted); font-size: 12.5px; padding: 0 4px; }
+  #pc .osr.chg .in input { border-color: #e0a030; box-shadow: 0 0 0 1px rgba(224,160,48,.35); }
+  #pc .osx { background: none; border: 0; color: var(--orca-muted); cursor: pointer; font-size: 13px; padding: 4px; border-radius: 6px; }
+  #pc .osx:hover { color: #d9534f; background: rgba(217,83,79,.12); }
+  #pc .otw { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 9px; font-size: 10.5px; font-weight: 600; color: #e0a030; background: rgba(224,160,48,.14); vertical-align: 1px; cursor: help; }
+  #pc .osa { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.3fr) minmax(0, .8fr) auto; gap: 8px; align-items: center; }
+  #pc .osa select { min-width: 0; }
   #pc .nz .hd { font-size: 12px; color: var(--orca-muted); font-weight: 600; }
   #pc .nz .hd.a { color: inherit; }
   #pc .nz .rl small { display: block; color: var(--orca-muted); font-size: 12px; }
@@ -9456,7 +9493,7 @@ EDITOR_CSS = """
 # The Add Spool / Edit Spool card and the New Spool Detected pop-up.
 EDITOR_JS = r"""
   var D = null, spools = [], canEdit = false, seen = {}, cat = { q: null, items: [], busy: false }, ct;
-  var mode, step, S, M, src, q, pick, unlock, ams, cur, ask, used, mw, cu, busy, err, auto, raw0, tg, tmsg, tseen = {};
+  var mode, step, S, M, src, q, pick, unlock, ams, cur, ask, used, mw, cu, busy, err, auto, raw0, tg, og = "fil", onw = { sc: "*", k: "", v: "" }, tmsg, tseen = {};
   var RF = '<div class="spool-rfid"><span>RFID</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="5" cy="19" r="1.8" fill="currentColor" stroke="none"></circle><path d="M5,14 A5,5 0 0 1 10,19"></path><path d="M5,10.5 A8.5,8.5 0 0 1 13.5,19"></path><path d="M5,7 A12,12 0 0 1 17,19"></path></svg></div>';
   var nv = function (a, b) { return a == null || a === "" ? (b == null ? "" : b) : a; };
   var r1 = function (n) { return Math.round(n * 10) / 10; };
@@ -9526,6 +9563,7 @@ EDITOR_JS = r"""
   function steps() {
     var s = STEPS[mode].slice();
     if (tks().length) s.splice(s.map(function (x) { return x[0]; }).indexOf("tag") + 1, 0, ["tune", "Tuning", "🎛️"]);
+    if (ofs()) s.splice(s.map(function (x) { return x[0]; }).indexOf(tks().length ? "tune" : "tag") + 1, 0, ["os", "OrcaSlicer Settings", "⚙️"]);
     return s;
   }
   document.body.insertAdjacentHTML("beforeend", '<div id="pc" hidden></div><div id="pt" hidden></div>');
@@ -9558,7 +9596,45 @@ EDITOR_JS = r"""
   function blank() {
     return { fid: null, ext_id: "", name: "", vendor: "", material: "", color_hex: "", diameter: 1.75, density: 1.24, ext: "", bed: "",
       initial_weight: 1000, spool_weight: 250, remaining_weight: 1000, location: "", lot_nr: "", price: "", comment: "", tag: "", extra: {},
-      tf: tblank(), ts: tblank(), tf0: tblank() };
+      tf: tblank(), ts: tblank(), tf0: tblank(), of: {}, os: {}, of0: {} };
+  }
+  function osm(ex) {
+    var v = dec(dec((ex || {}).orca_settings)), o = {};
+    if (v && typeof v === "object") Object.keys(v).forEach(function (sc) {
+      var m = v[sc], x = {};
+      if (m && typeof m === "object") Object.keys(m).forEach(function (k) { if (typeof m[k] === "string") x[k] = m[k]; });
+      if (Object.keys(x).length) o[sc] = x;
+    });
+    return o;
+  }
+  var cp = function (o) { return JSON.parse(JSON.stringify(o || {})); };
+  var ofs = function () { return !!(D && D.fs); };
+  var ow = function () { return perSp() && og === "spool" ? "os" : "of"; };
+  var SZRX = /^(?:(.*?)[\s@(]+)?(\d+\.\d+|\d+(?=\s*mm))\s*(?:mm)?\s*(?:nozzle)?\)?$/i;
+  function osc(sc) {
+    var ps = (D && D.tune && D.tune.printers) || [];
+    if (sc === "*") return [0, "All Printers"];
+    if (ps.some(function (p) { return p.toLowerCase() === sc.trim().toLowerCase(); })) return [1, sc + " Only"];
+    var m = SZRX.exec(sc.trim());
+    if (m) return m[1] ? [3, m[1] + " · " + parseFloat(m[2]) + "mm Nozzle"] : [2, parseFloat(m[2]) + "mm Nozzle"];
+    return [1, sc + " Only"];
+  }
+  var oscs = function (o) { return Object.keys(o).sort(function (a, b) { var x = osc(a), y = osc(b); return x[0] - y[0] || (a < b ? -1 : 1); }); };
+  var olab = function (k) { return (D && D.fsn && D.fsn[k]) || k.split("_").map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(" ").replace("Gcode", "G-code"); };
+  var oown = function () { var a = tks().map(function (t) { return TX[t.k]; }); if (a.indexOf("pressure_advance") >= 0) a.push("enable_pressure_advance"); return a; };
+  var olong = function (v) { return /\\n/.test(v) || v.length > 60; };
+  function oshow(v) {
+    var t = String(v || "");
+    if (/^".*"$/.test(t)) t = t.slice(1, -1);
+    var n = t.split("\\n").filter(function (x) { return x.trim(); }).length;
+    return olong(v) ? n + (n === 1 ? " line" : " lines") : t;
+  }
+  function oscOpts() {
+    var ps = (D && D.tune && D.tune.printers) || [], sz = (D && D.tune && D.tune.sizes) || [], a = [["*", "All Printers"]];
+    ps.forEach(function (p) { a.push([p, p + " Only"]); });
+    sz.forEach(function (n) { a.push([n + "mm", n + "mm Nozzle"]); });
+    ps.forEach(function (p) { sz.forEach(function (n) { a.push([p + " " + n + "mm", p + " · " + n + "mm Nozzle"]); }); });
+    return a;
   }
   function fillX() {
     fields().forEach(function (f) {
@@ -9579,10 +9655,11 @@ EDITOR_JS = r"""
     if (ams) S.remaining_weight = ams.pct == null ? S.initial_weight : Math.round(S.initial_weight * ams.pct / 100);
     pick = how + ":" + (how === "mine" ? f.id : how === "cat" ? f.x : f.n);
     S.tf = tfrom(how === "mine" ? f.t : null); S.tf0 = tfrom(how === "mine" ? f.t : null);
+    S.of = cp(how === "mine" ? f.os : null); S.of0 = cp(S.of);
   }
   function load() { orca.postMessage({ type: "editor" }); }
   function find(qq) { cat.busy = true; cat.q = qq; orca.postMessage({ type: "catalogue", q: qq }); }
-  function reset() { step = 0; mw = null; cu = ""; ask = ""; busy = false; err = ""; auto = null; ams = null; q = ""; pick = ""; raw0 = {}; tg = "fil"; tmsg = ""; tspl = {}; }
+  function reset() { step = 0; mw = null; cu = ""; ask = ""; busy = false; err = ""; auto = null; ams = null; q = ""; pick = ""; raw0 = {}; tg = "fil"; tmsg = ""; tspl = {}; og = "fil"; onw = { sc: "*", k: "", v: "" }; }
   function openAdd() { reset(); mode = "add"; S = blank(); M = null; src = "mine"; unlock = true; used = false; cur = null; fillX(); load(); draw(); }
   function openEdit(s) {
     reset();
@@ -9592,7 +9669,7 @@ EDITOR_JS = r"""
       diameter: cl(nv(f.diameter)), density: cl(nv(f.density)), ext: cl(nv(f.settings_extruder_temp)), bed: cl(nv(f.settings_bed_temp)),
       initial_weight: r2(nv(s.initial_weight, f.weight)), spool_weight: r2(nv(s.spool_weight, f.spool_weight)), remaining_weight: r2(nv(s.remaining_weight)),
       location: s.location || "", lot_nr: s.lot_nr || "", price: r2(nv(s.price)), comment: s.comment || "",
-      tag: String(nv(dec(raw0.tag))), extra: {}, use: D ? (D.use[s.id] || []).slice() : null, tf: tv(f.extra), ts: tv(s.extra) };
+      tag: String(nv(dec(raw0.tag))), extra: {}, use: D ? (D.use[s.id] || []).slice() : null, tf: tv(f.extra), ts: tv(s.extra), of: osm(f.extra), os: osm(s.extra) };
     if (sw()) used = "mw";
     M = JSON.parse(JSON.stringify(S)); fillX(); load(); draw();
   }
@@ -9640,9 +9717,18 @@ EDITOR_JS = r"""
         });
       });
     });
+    if (ofs()) (perSp() ? ["of", "os"] : ["of"]).forEach(function (w) {
+      var a = S[w] || {}, b = M[w] || {}, tl = w === "os" ? " (This Spool)" : "";
+      Object.keys(a).concat(Object.keys(b)).filter(function (x, i, z) { return z.indexOf(x) === i; }).forEach(function (sc) {
+        var x = a[sc] || {}, y = b[sc] || {};
+        Object.keys(x).concat(Object.keys(y).filter(function (k) { return !(k in x); })).forEach(function (k) {
+          if (x[k] !== y[k]) d.push({ k: "o:" + w + ":" + sc + "|" + k, l: olab(k) + " (" + osc(sc)[1] + ")" + tl, o: k in y ? oshow(y[k]) : "-", n: k in x ? oshow(x[k]) : "Removed", fil: w === "of" });
+        });
+      });
+    });
     return d;
   }
-  var chgStep = function (id) { var ks = STEPK[id] || []; return diffs().some(function (x) { return ks.indexOf(x.k) >= 0 || (id === "tag" && x.k.indexOf("x:") === 0) || (id === "tune" && x.k.indexOf("t:") === 0); }); };
+  var chgStep = function (id) { var ks = STEPK[id] || []; return diffs().some(function (x) { return ks.indexOf(x.k) >= 0 || (id === "tag" && x.k.indexOf("x:") === 0) || (id === "tune" && x.k.indexOf("t:") === 0) || (id === "os" && x.k.indexOf("o:") === 0); }); };
   function sum(id) {
     if (id === "fil") return S.name ? S.name : "Not Chosen Yet";
     if (id === "amt") return g(S.remaining_weight) + " Left";
@@ -9656,6 +9742,7 @@ EDITOR_JS = r"""
       if (hasSz(o)) a.push("By Nozzle Size");
       return a.length ? a.slice(0, 2).join(" · ") + (a.length > 2 ? " +" + (a.length - 2) : "") : "Not Set";
     }
+    if (id === "os") { var on = 0, oo = S[ow()] || {}; Object.keys(oo).forEach(function (sc) { on += Object.keys(oo[sc]).length; }); return on ? plural(on, "Setting") : "None Saved"; }
     if (id === "rev") return mode === "edit" ? (diffs().length ? diffs().length + " to Save" : "No Changes") : "Check and Add";
   }
   var ok = function (id) { return id !== "fil" || !!String(S.name).trim(); };
@@ -9834,7 +9921,7 @@ EDITOR_JS = r"""
             return '<div class="rl">' + esc(p) + '</div>' + tcell(w, "by:" + p, ph("by:" + p) !== "" ? ph("by:" + p) : same0) +
               nzs.map(function (n) { return has.indexOf(n) >= 0 || tget(S[w], "bn:" + n + "|" + p) != null ? tcell(w, "bn:" + n + "|" + p, same0) : '<div class="na">Not on this printer</div>'; }).join("");
           }).join("") + '</div>' +
-          '<div class="note">The most specific value wins: printer and nozzle, then printer, then nozzle, then All. Empty boxes use the value to their left.</div>';
+          '<div class="note">The most specific value takes priority: printer and nozzle, then printer, then nozzle, then All. Empty boxes use the value to their left.</div>';
       }
       h += szSec(w, sp, f) + '<div class="sep"></div><div class="tfo"><button class="sb" data-a="tune-orca">Save From OrcaSlicer</button><span>' + esc(tmsg || "Fills these in from the filament preset selected in OrcaSlicer, every nozzle type at once.") + '</span></div>';
       return h;
@@ -9849,7 +9936,8 @@ EDITOR_JS = r"""
     return h;
   }
   function szSec(w, sp, f) {
-    var szs = szc(), on = splitSz(w), ks = tks(), same0 = "Same as Above";
+    var szs = szc(), on = splitSz(w), ks = tks();
+    var fb = function (k) { var v = nv(S[w][k], sp ? f[k] : ""); return v === "" || v == null ? "Base Preset" : String(v); };
     if (szs.length < 2) return "";
     var h = '<div class="sep"></div><div class="nz-sw' + (on ? " on" : "") + '" data-a="sz-split" role="switch" aria-checked="' + (on ? "true" : "false") + '" tabindex="0"><span class="t"><i></i></span><span><b>Separate Values per Nozzle Size</b>' +
       '<small>For when you swap nozzles. Spoolio makes one preset per nozzle size, and OrcaSlicer shows the one for the nozzle picked in its printer settings.</small></span></div>';
@@ -9858,8 +9946,34 @@ EDITOR_JS = r"""
       szs.map(function (n) { return '<div class="hd">' + esc(n) + '</div>'; }).join("") +
       ks.map(function (t) {
         return '<div class="rl">' + esc(t.l) + (t.u ? '<small>' + esc(t.u) + '</small>' : "") + '</div>' +
-          szs.map(function (n) { return tcell(w, "sz:" + t.k + "|" + n, sp ? nv((f.sz[t.k] || {})[n], same0) : same0); }).join("");
-      }).join("") + '</div><div class="note">A nozzle size value wins over the values above, on every printer with that nozzle size. Empty boxes use the values above.</div>';
+          szs.map(function (n) { return tcell(w, "sz:" + t.k + "|" + n, sp ? nv((f.sz[t.k] || {})[n], fb(t.k)) : fb(t.k)); }).join("");
+      }).join("") + '</div><div class="note">A nozzle size value takes priority on every printer with that nozzle size. An empty box uses the grey value shown, from the Tuning boxes above, or the base preset when those are empty too.</div>';
+  }
+  function pOs() {
+    var w = ow(), o = S[w] = S[w] || {}, own = oown(), h = "";
+    if (perSp()) {
+      h += '<label class="fl">Save Settings To</label><div class="seg">' + [["fil", S.name || "The Filament"], ["spool", "This Spool Only"]].map(function (x) { return '<button data-og="' + x[0] + '" class="' + (og === x[0] ? "on" : "") + '">' + esc(x[1]) + '</button>'; }).join("") + '</div>' +
+        '<div class="note" style="margin:-4px 0 14px">' + (w === "os" ? "These override the filament's settings for this spool only." : "Shared by every spool of this filament.") + '</div>';
+    }
+    h += '<div class="note" style="margin:0 0 14px">Any OrcaSlicer filament setting, saved in Spoolman. Spoolio puts them in its presets on the next sync. The most specific one takes priority: printer and nozzle size, then nozzle size, then printer, then All Printers.</div>';
+    var scs = oscs(o);
+    if (!scs.length) h += '<div class="note">Nothing saved yet. Change a setting on a Spoolio preset in OrcaSlicer and Spoolio offers to save it here, or add one below.</div>';
+    scs.forEach(function (sc) {
+      h += '<div class="xh">' + esc(osc(sc)[1]) + '</div><div class="ost">' + Object.keys(o[sc]).sort().map(function (k) {
+        var v = o[sc][k], id = sc + "|" + k, ch = M && M[w] && (M[w][sc] || {})[k] !== v;
+        var tw = own.indexOf(k) >= 0 ? '<span class="otw" title="Advanced Tuning sets this value, so this one is not used.">Tuning Priority</span>' : "";
+        return '<div class="osr' + (ch ? " chg" : "") + '"><div class="osl">' + esc(olab(k)) + tw + '<code>' + esc(k) + '</code></div>' +
+          (olong(v) ? '<div class="osv ro">' + esc(oshow(v)) + '</div>' : '<div class="in"><input data-o="' + esc(id) + '" value="' + esc(v) + '"></div>') +
+          '<button class="osx" data-a="os-rm" data-o="' + esc(id) + '" title="Remove">&#x2715;</button></div>';
+      }).join("") + '</div>';
+    });
+    var opts = oscOpts(), names = (D && D.fsn) ? Object.keys(D.fsn) : [];
+    h += '<div class="sep"></div><div class="xh">Add a Setting</div><div class="osa"><div class="in"><select data-on="sc">' + opts.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (onw.sc === x[0] ? " selected" : "") + '>' + esc(x[1]) + '</option>'; }).join("") + '</select></div>' +
+      '<div class="in"><input data-on="k" list="os-keys" placeholder="Setting key, e.g. fan_max_speed" value="' + esc(onw.k) + '"></div><div class="in"><input data-on="v" placeholder="Value" value="' + esc(onw.v) + '"></div>' +
+      '<button class="sb" data-a="os-add"' + (/^[a-z0-9_]+$/.test(onw.k.trim()) && onw.v.trim() !== "" ? "" : " disabled") + '>Add</button></div>' +
+      '<datalist id="os-keys">' + names.map(function (k) { return '<option value="' + esc(k) + '">' + esc(D.fsn[k]) + '</option>'; }).join("") + '</datalist>' +
+      '<div class="note">Use the key OrcaSlicer uses, as shown under each setting. Values that don\'t suit a setting are skipped and logged.</div>';
+    return h;
   }
   function pRev() {
     var h = '<div class="pv">' + card() + '</div>';
@@ -9873,13 +9987,14 @@ EDITOR_JS = r"""
       ["Empty Spool", g(S.spool_weight), 1], ["Location", S.location || "-", 2], ["Lot / Price", (S.lot_nr || "-") + " · " + (S.price !== "" ? S.price + " " + c : "-"), 2], ["RFID Tag", S.tag || "None", 3]];
     if (D && D.use_printers.length) rows.splice(6, 0, ["Use With", useTxt(S.use), 2]);
     if (tks().length) rows.push(["Tuning", sum("tune") + (perSp() && tg === "spool" ? " (This Spool)" : ""), 4]);
+    if (ofs()) rows.push(["OrcaSlicer Settings", sum("os"), steps().map(function (x) { return x[0]; }).indexOf("os")]);
     return h + '<dl class="kv">' + rows.map(function (r) { return '<dt>' + r[0] + '</dt><dd>' + esc(r[1]) + '<a data-go="' + r[2] + '">Change</a></dd>'; }).join("") + '</dl>';
   }
   function draw() {
     var st = steps(), id = st[step][0], d = diffs(), n = d.length;
-    var pages = { fil: pFil, amt: pAmt, sto: pSto, tag: pTag, tune: pTune, rev: pRev };
+    var pages = { fil: pFil, amt: pAmt, sto: pSto, tag: pTag, tune: pTune, os: pOs, rev: pRev };
     var lead = { fil: mode === "add" ? "Choose an existing filament or create a new filament." : "Shared by every spool of this filament.",
-      amt: "How much is on the spool.", sto: "Where it's kept.", tag: "Tag and your Spoolman fields.", tune: "Your calibrated values for OrcaSlicer presets.",
+      amt: "How much is on the spool.", sto: "Where it's kept.", tag: "Tag and your Spoolman fields.", tune: "Your calibrated values for OrcaSlicer presets.", os: "Other OrcaSlicer settings for this filament's presets.",
       rev: mode === "add" ? "Check, then add." : "Your changes." };
     var last = step === st.length - 1, nc = "Save " + n + (n === 1 ? " Change" : " Changes");
     var main = last ? (mode === "add" ? '<button class="sb pri" data-a="save"' + (S.name && !busy ? "" : " disabled") + '>' + (busy ? "Adding…" : "Add Spool to Spoolman") + '</button>'
@@ -9909,7 +10024,7 @@ EDITOR_JS = r"""
   var NUM = ["initial_weight", "spool_weight", "remaining_weight", "price", "diameter", "density", "ext", "bed"];
   function keep(fn) {
     var a = document.activeElement, sel = null, pos = a && a.selectionStart, raw = a && a.value;
-    if (a && a.dataset) { if (a.dataset.k) sel = '[data-k="' + a.dataset.k + '"]'; else if (a.dataset.x) sel = '[data-x="' + a.dataset.x + '"]'; else if (a.dataset.q) sel = '[data-q="1"]'; else if (a.dataset.t) sel = '[data-t="' + a.dataset.t + '"]'; }
+    if (a && a.dataset) { if (a.dataset.k) sel = '[data-k="' + a.dataset.k + '"]'; else if (a.dataset.x) sel = '[data-x="' + a.dataset.x + '"]'; else if (a.dataset.q) sel = '[data-q="1"]'; else if (a.dataset.t) sel = '[data-t="' + a.dataset.t + '"]'; else if (a.dataset.o) sel = 'input[data-o="' + CSS.escape(a.dataset.o) + '"]'; else if (a.dataset.on) sel = 'input[data-on="' + a.dataset.on + '"]'; }
     fn(); draw();
     if (sel) {
       var b = pc.querySelector(sel);
@@ -9960,10 +10075,12 @@ EDITOR_JS = r"""
         tset2(o, d.t, v);
       }
       if (d.x) { var f = fields().filter(function (x) { return x.key === d.x; })[0]; if (f) S.extra[d.x] = xval(f, t.value); }
+      if (d.o) { var oi = d.o.indexOf("|"), om = S[ow()][d.o.slice(0, oi)]; if (om) om[d.o.slice(oi + 1)] = t.value; }
+      if (d.on) onw[d.on] = t.value;
       if (d.q) { q = t.value; if (src === "cat") { clearTimeout(ct); ct = setTimeout(function () { ct = null; find(q); keep(function () {}); }, 350); } }
     });
   });
-  pc.addEventListener("change", function (e) { var d = e.target.dataset; if (d.x && e.target.tagName === "SELECT") { S.extra[d.x] = e.target.value; draw(); } });
+  pc.addEventListener("change", function (e) { var d = e.target.dataset; if (d.x && e.target.tagName === "SELECT") { S.extra[d.x] = e.target.value; draw(); } if (d.on === "sc") onw.sc = e.target.value; });
   function done() { pc.hidden = true; pc.innerHTML = ""; ask = ""; cur = null; mode = null; }
   function close() {
     if (busy) return;
@@ -9982,6 +10099,7 @@ EDITOR_JS = r"""
         else if (x.k === "tag") msg.extra.tag = S.tag.trim();
         else if (x.k === "use") msg.use = S.use;
         else if (x.k.indexOf("t:") === 0) tput(msg, x.k.slice(2, 4), x.k.slice(5));
+        else if (x.k.indexOf("o:") === 0) return;
         else msg.extra[x.k.slice(2)] = S.extra[x.k.slice(2)];
       });
     } else {
@@ -10009,6 +10127,11 @@ EDITOR_JS = r"""
       if (!same(S.tf.byn, S.tf0.byn)) tput(msg, "tf", "bn:");
       if (perSp() && Object.keys(S.ts.by).length) tput(msg, "ts", "by:");
       if (perSp() && Object.keys(S.ts.byn).length) tput(msg, "ts", "bn:");
+    }
+    if (ofs()) {
+      var b0 = M || { of: S.of0 || {}, os: {} };
+      if (JSON.stringify(S.of) !== JSON.stringify(b0.of)) (msg.os = msg.os || {}).fil = S.of;
+      if (perSp() && JSON.stringify(S.os) !== JSON.stringify(b0.os || {})) (msg.os = msg.os || {}).spool = S.os;
     }
     busy = true; err = ""; draw();
     orca.postMessage(msg);
@@ -10089,7 +10212,7 @@ EDITOR_JS = r"""
   }
   pc.addEventListener("click", function (e) {
     if (e.target === pc) { if (!mode) { pc.hidden = true; return; } return close(); }
-    var t = e.target.closest("[data-a],[data-go],[data-src],[data-pick],[data-used],[data-xb],[data-use],[data-tg],[data-fs]"); if (!t) return;
+    var t = e.target.closest("[data-a],[data-go],[data-src],[data-pick],[data-used],[data-xb],[data-use],[data-tg],[data-og],[data-fs]"); if (!t) return;
     var d = t.dataset;
     if (d.go != null) { if (+d.go > 0 && !ok("fil")) return; step = +d.go; ask = ""; draw(); pc.querySelector(".body").scrollTop = 0; return; }
     if (d.src) { src = d.src; q = ""; draw(); return; }
@@ -10101,6 +10224,7 @@ EDITOR_JS = r"""
     }
     if (d.xb) { S.extra[d.xb] = !S.extra[d.xb]; draw(); return; }
     if (d.tg) { tg = d.tg; draw(); return; }
+    if (d.og) { og = d.og; draw(); return; }
     if (d.fs) { fsP[d.fs] = d.v; fsDraw(); return; }
     if (d.use != null) {
       var u = (S.use || []).slice(), i = u.indexOf(d.use);
@@ -10117,6 +10241,12 @@ EDITOR_JS = r"""
     if (a === "unlock") { unlock = true; draw(); }
     if (a === "det-later") { orca.postMessage({ type: "new_skip", uid: pc.det.uid }); pc.hidden = true; toast("Won't ask again for this spool."); }
     if (a === "det-add") { var n = pc.det; openAdd(); prefill(n); draw(); }
+    if (a === "os-rm") { var ri = d.o.indexOf("|"), rs = d.o.slice(0, ri), rm = S[ow()][rs]; if (rm) { delete rm[d.o.slice(ri + 1)]; if (!Object.keys(rm).length) delete S[ow()][rs]; } draw(); return; }
+    if (a === "os-add") {
+      var nk = onw.k.trim(), nv2 = onw.v.trim();
+      if (!/^[a-z0-9_]+$/.test(nk) || nv2 === "") return;
+      (S[ow()][onw.sc] = S[ow()][onw.sc] || {})[nk] = nv2; onw.k = ""; onw.v = ""; draw(); return;
+    }
     if (a === "nz-split") {
       var w0 = tset(), o0 = S[w0], on0 = !split(w0); tspl[w0] = on0;
       if (!on0) { Object.keys(o0.nz).forEach(function (k) { o0.nz[k] = {}; }); o0.byn = {}; }
@@ -10161,7 +10291,7 @@ EDITOR_JS = r"""
       var n = canEdit && Array.isArray(m["new"]) ? m["new"].filter(function (x) { return !seen[x.uid]; })[0] : null;
       if (n) det(n); else if (Array.isArray(m.tune)) tunePrompt(m.tune);
     } else if (m.type === "fs_poke") {
-      orca.postMessage({ type: "fs_scan" });
+      orca.postMessage({ type: "fs_scan", from: "slice" });
     } else if (m.type === "fs" && pc.hidden) {
       fsPrompt(m);
     } else if (m.type === "fs_done") {
@@ -10827,8 +10957,8 @@ PRESET_HTML = """<div class="srow" id="pm-card"><h3><span class="emoji">🧩</sp
 <div class="pm-sec" data-s="pr"><div class="pm-sh" role="button" tabindex="0" aria-expanded="false"><span class="pm-ic"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="12" rx="2"/><path d="M8 21h8M12 15v6"/></svg></span><span class="pm-tx"><span class="pm-tt">Presets and Printers</span><span class="pm-sm" id="pm-s-pr"></span></span><span class="pm-chev">&#9656;</span></div><div class="pm-sb"><div class="field-label">Create one preset per:</div><div class="seg"><label><input type="radio" name="pm-per" value="filament">Filament</label><label><input type="radio" name="pm-per" value="spool">Spool</label></div><div class="hint">Spool gives each spool its own preset, with its ID added if the name leaves it out.</div><div class="field-label">Make presets for these printers:</div><div id="pm-prs"></div><div class="hint">A spool loaded in a printer only gets that printer's preset. Use With in Edit Spool changes this.</div><div class="field-label">Name each preset:</div><div class="pm-nm"><input id="pm-name" type="text" maxlength="120" spellcheck="false" autocomplete="off"><button type="button" class="pm-nmr" id="pm-nmr">Reset</button></div><div class="pm-chips" id="pm-chips"><button type="button" data-tok="brand">+ Brand</button><button type="button" data-tok="material">+ Material</button><button type="button" data-tok="name">+ Name</button><button type="button" data-tok="spool">+ Spool ID</button><button type="button" data-tok="printer">+ Printer</button></div><div class="pm-ex" id="pm-ex" hidden>Example: <b></b></div><div class="hint warn" id="pm-nmw" hidden><strong>!</strong> <span></span></div><div class="hint warn" id="pm-nmx" hidden><strong>!</strong> <span></span></div><div class="hint">Click a part to add it, or type your own text between parts. Name is the filament's name in Spoolman. Type any Spoolman extra field in braces to use it too, e.g. {colour}. Leave out Printer if you only make presets for one printer.</div></div></div>
 <div class="pm-sec" data-s="base"><div class="pm-sh" role="button" tabindex="0" aria-expanded="false"><span class="pm-ic"><svg viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 13 9 5 9-5"/></svg></span><span class="pm-tx"><span class="pm-tt">Base Presets</span><span class="pm-sm" id="pm-s-base"></span></span><span class="pm-chev">&#9656;</span></div><div class="pm-sb"><div class="seg"><label><input type="radio" name="pm-base" value="auto">Printer's Own Preset</label><label><input type="radio" name="pm-base" value="pick">Choose Per Material</label></div><div id="pm-mats"></div><div class="hint">Anything Spoolio doesn't set comes from this preset, or Generic if there is none.</div><label class="check-row pm-tn"><input id="pm-sfx" type="checkbox">Ignore Material Suffixes</label><div class="hint">Match PLA Silk, PLA-CF or PETG HS to PLA or PETG when OrcaSlicer has no preset of that exact type. A + is always ignored, so PLA+ uses PLA.</div></div></div>
 <div class="pm-sec" data-s="sm"><div class="pm-sh" role="button" tabindex="0" aria-expanded="false"><span class="pm-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></span><span class="pm-tx"><span class="pm-tt">Values From Spoolman</span><span class="pm-sm" id="pm-s-sm"></span></span><span class="pm-chev">&#9656;</span></div><div class="pm-sb"><div class="pm-ck"><label class="check-row"><input type="checkbox" data-take="colour">Colour</label><label class="check-row"><input type="checkbox" data-take="temps">Nozzle and Bed Temperatures</label><label class="check-row"><input type="checkbox" data-take="dens">Density and Diameter</label><label class="check-row"><input type="checkbox" data-take="cost">Cost</label></div><label class="check-row pm-tn"><input id="pm-extra" type="checkbox">Map Matching Spoolman Extra Fields</label><div class="hint">Extra fields named like an OrcaSlicer filament setting override it (spool fields too, with one preset per spool).</div></div></div>
-<div class="pm-sec" data-s="tn"><div class="pm-sh" role="button" tabindex="0" aria-expanded="false"><span class="pm-ic"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></span><span class="pm-tx"><span class="pm-tt">Advanced Tuning</span><span class="pm-sm" id="pm-s-tn"></span></span><label class="pm-sw" title="Use Advanced Tuning From Spoolman"><input id="pm-tune" type="checkbox"><i></i></label><span class="pm-chev">&#9656;</span></div><div class="pm-sb"><div id="pm-tm" hidden></div><div class="pm-ck" id="pm-tks"><label class="check-row"><input type="checkbox" data-tk="flow">Flow Ratio</label><label class="check-row"><input type="checkbox" data-tk="pa">Pressure Advance</label><label class="check-row"><input type="checkbox" data-tk="mvs">Max Volumetric Speed</label><label class="check-row"><input type="checkbox" data-tk="rlen">Retraction Length</label><label class="check-row"><input type="checkbox" data-tk="rspd">Retraction Speed</label></div><div class="hint" id="pm-tkh">Adds a Tuning step to Edit Spool and offers to update Spoolman when a value changes. Blank values come from the base preset.</div></div></div>
-<div class="pm-sec" data-s="sy"><div class="pm-sh" role="button" tabindex="0" aria-expanded="false"><span class="pm-ic"><svg viewBox="0 0 24 24"><path d="M20 7H8a4 4 0 0 0 0 8h1"/><path d="m17 4 3 3-3 3"/><path d="M4 17h12a4 4 0 0 0 0-8h-1"/><path d="m7 20-3-3 3-3"/></svg></span><span class="pm-tx"><span class="pm-tt">Sync All Settings</span><span class="pm-sm" id="pm-s-sy"></span></span><label class="pm-sw" title="Sync All Filament Settings With Spoolman"><input id="pm-fs" type="checkbox"><i></i></label><span class="pm-chev">&#9656;</span></div><div class="pm-sb"><div class="hint" style="margin-top:10px">Change any filament setting on a Spoolio preset in OrcaSlicer and Spoolio saves it to Spoolman. Changes made in Spoolman come back to OrcaSlicer too.</div><div class="field-label">Save OrcaSlicer changes:</div><div class="seg"><label><input type="radio" name="pm-fsa" value="ask">Ask After Each Slice</label><label><input type="radio" name="pm-fsa" value="auto">Automatically</label></div><div class="field-label">New changes apply to:</div><div class="seg"><label><input type="radio" name="pm-fss" value="printer">This Printer Only</label><label><input type="radio" name="pm-fss" value="all">All Printers</label></div><div class="hint">You can change this for each setting when Spoolio asks.</div><div class="field-label">If a setting changed in both places:</div><div class="seg"><label><input type="radio" name="pm-fsc" value="ask">Ask Me</label><label><input type="radio" name="pm-fsc" value="spoolman">Spoolman Priority</label><label><input type="radio" name="pm-fsc" value="orca">OrcaSlicer Priority</label></div><div class="hint" id="pm-fsn"></div></div></div>
+<div class="pm-sec" data-s="tn"><div class="pm-sh" role="button" tabindex="0" aria-expanded="false"><span class="pm-ic"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></span><span class="pm-tx"><span class="pm-tt">Advanced Tuning</span><span class="pm-sm" id="pm-s-tn"></span></span><label class="pm-sw" title="Use Advanced Tuning From Spoolman"><input id="pm-tune" type="checkbox"><i></i></label><span class="pm-chev">&#9656;</span></div><div class="pm-sb"><div id="pm-tm" hidden></div><div class="pm-ck" id="pm-tks"><label class="check-row"><input type="checkbox" data-tk="flow">Flow Ratio</label><label class="check-row"><input type="checkbox" data-tk="pa">Pressure Advance</label><label class="check-row"><input type="checkbox" data-tk="mvs">Max Volumetric Speed</label><label class="check-row"><input type="checkbox" data-tk="rlen">Retraction Length</label><label class="check-row"><input type="checkbox" data-tk="rspd">Retraction Speed</label></div><div class="hint" id="pm-tkh">Adds a Tuning step to Edit Spool and offers to update Spoolman when a value changes. Blank values come from the base preset.</div><div class="hint">These win over the same settings saved by Sync All Settings.</div></div></div>
+<div class="pm-sec" data-s="sy"><div class="pm-sh" role="button" tabindex="0" aria-expanded="false"><span class="pm-ic"><svg viewBox="0 0 24 24"><path d="M20 7H8a4 4 0 0 0 0 8h1"/><path d="m17 4 3 3-3 3"/><path d="M4 17h12a4 4 0 0 0 0-8h-1"/><path d="m7 20-3-3 3-3"/></svg></span><span class="pm-tx"><span class="pm-tt">Sync All Settings</span><span class="pm-sm" id="pm-s-sy"></span></span><label class="pm-sw" title="Sync All Filament Settings With Spoolman"><input id="pm-fs" type="checkbox"><i></i></label><span class="pm-chev">&#9656;</span></div><div class="pm-sb"><div class="hint" style="margin-top:10px">Change any filament setting on a Spoolio preset in OrcaSlicer and Spoolio saves it to Spoolman. Changes made in Spoolman come back to OrcaSlicer too.</div><div class="hint">Values Advanced Tuning uses stay in Advanced Tuning. See or edit the rest in Edit Spool, OrcaSlicer Settings step.</div><div class="field-label">Save OrcaSlicer changes:</div><div class="seg"><label><input type="radio" name="pm-fsa" value="ask">Ask After Each Slice</label><label><input type="radio" name="pm-fsa" value="auto">Automatically</label></div><div class="field-label">New changes apply to:</div><div class="seg"><label><input type="radio" name="pm-fss" value="printer">This Printer Only</label><label><input type="radio" name="pm-fss" value="all">All Printers</label></div><div class="hint">You can change this for each setting when Spoolio asks.</div><div class="field-label">If a setting changed in both places:</div><div class="seg"><label><input type="radio" name="pm-fsc" value="ask">Ask Me</label><label><input type="radio" name="pm-fsc" value="spoolman">Spoolman Priority</label><label><input type="radio" name="pm-fsc" value="orca">OrcaSlicer Priority</label></div><div class="hint" id="pm-fsn"></div></div></div>
   </div></div>
 </div><div class="srow-r" id="pm-prev"></div></div><div class="pm-sync" id="pm-sync"><span class="pm-dot"></span><span id="pm-st"></span><button type="button" class="pm-btn" id="pm-now">Sync Now</button></div></div>"""
 
@@ -11104,7 +11234,7 @@ PRESET_JS = r"""
         f.rows.forEach(function (r) { (g[r.sc] = g[r.sc] || []).push(r); });
         Object.keys(g).forEach(function (sc) {
           h += '<div class="grp">' + (sc === "*" ? "All Printers" : esc(sc) + " Only") + '</div><table>' + g[sc].map(function (r) {
-            return '<tr><td>' + esc(r.label) + '<code>' + esc(r.k) + '</code></td><td class="v">' + esc(r.v) + '</td><td class="x" title="Remove" data-rm="' + i + '" data-sc="' + esc(sc) + '" data-k="' + esc(r.k) + '">&#x2715;</td></tr>';
+            return '<tr><td>' + esc(r.label) + (r.own ? '<span title="Advanced Tuning sets this value, so this one is not used." style="margin-left:8px;padding:1px 7px;border-radius:9px;font-size:10.5px;font-weight:600;color:#e0a030;background:rgba(224,160,48,.14);cursor:help">Tuning Priority</span>' : "") + '<code>' + esc(r.k) + '</code></td><td class="v">' + esc(r.v) + '</td><td class="x" title="Remove" data-rm="' + i + '" data-sc="' + esc(sc) + '" data-k="' + esc(r.k) + '">&#x2715;</td></tr>';
           }).join("") + '</table>';
         });
         return '<div class="fh"><span class="d" style="background:#' + esc(f.c || "555555") + '"></span>' + esc(f.name) + '<a data-rm="' + i + '">Reset All to Base</a></div>' + h;
@@ -11406,7 +11536,7 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
             elif msg_type == "tune_apply":
                 _bg(self._tune_apply, data)
             elif msg_type == "fs_scan":
-                self._fs_scan()
+                self._fs_scan(data.get("from") == "slice")
             elif msg_type == "fs_apply":
                 _bg(lambda: self.post_message({"type": "fs_done", **fs_apply(data.get("pick"), data.get("never") is True)}))
             elif msg_type == "tm_scan":
@@ -11446,7 +11576,7 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
         if r["ok"]:
             self._push_data()
 
-    def _fs_scan(self):
+    def _fs_scan(self, slice_: bool = False):
         items = fs_scan()
         if not items:
             return
@@ -11467,6 +11597,12 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
                 self.post_message({"type": "fs_done", "auto": True, **fs_apply(pick)})
                 return
             self.post_message({"type": "fs", **r})
+            if slice_:
+                n = len(r["items"])
+                txt = (f"Spoolio: you changed {n} setting{'s' if n != 1 else ''} on {r['items'][0]['preset']}. "
+                       f"Open the Spoolio tab to save {'them' if n != 1 else 'it'} to Spoolman.")
+                if not is_repeat(txt):
+                    push_notice("info", txt)
 
         _bg(worker)
 
