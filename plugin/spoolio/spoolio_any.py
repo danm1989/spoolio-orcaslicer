@@ -170,27 +170,30 @@ def _bg(fn, *args) -> None:
 
 
 _cfg_lock = threading.RLock()
+_wlock = threading.Lock()
 
 
 def _write(path: Path, text: str, private: bool = False) -> None:
     # Written beside the file, then swapped in, so a crash can't leave it half-written.
+    # Opened by name, not os.fdopen: OrcaSlicer's permission check can't see a path behind a bare fd.
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600 if private else 0o666)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(text)
-        fh.flush()
-        os.fsync(fh.fileno())
-    if private:
-        os.chmod(tmp, 0o600)
-    for i in range(5):
-        try:
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            if i == 4:
-                raise
-            time.sleep(0.1)
+    mode = 0o600 if private else 0o666
+    with _wlock:
+        with open(tmp, "w", encoding="utf-8", opener=lambda p, f: os.open(p, f, mode)) as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if private:
+            os.chmod(tmp, 0o600)
+        for i in range(5):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if i == 4:
+                    raise
+                time.sleep(0.1)
 
 
 def _read(path: Path):
