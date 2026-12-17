@@ -3477,7 +3477,7 @@ def build_presets(c: dict, spools: list, only: str = "",
     """The presets for the ticked printers: one per filament, or per spool."""
     groups = _snap["groups"]
     ons = [p for p in printers_cfg() if c["printers"].get(p["id"], {}).get("on") and c["printers"][p["id"]]["group"] in groups]
-    prs = [(p, groups[c["printers"][p["id"]]["group"]]) for p in ons if not only or p["id"] == only]
+    prs = [(p, c["printers"][p["id"]]["group"], groups[c["printers"][p["id"]]["group"]]) for p in ons if not only or p["id"] == only]
     pat = c.get("name") or PNAME
 
     def has(k):
@@ -3518,20 +3518,12 @@ def build_presets(c: dict, spools: list, only: str = "",
     used: set = set()
     matched: set = set()
     unmatched: dict = {}
-    for p, nz in prs:
+    for p, g, nz in prs:
         for key, sp in picks.items():
             if key in want and p["id"] not in want[key]:
                 continue
             f = sp["filament"]
             lb = label[id(sp)]
-            # Without {name} in the pattern, what tells presets apart goes on the end.
-            ex = "" if has("name") else lb[len(raw[id(sp)]):]
-            sfx = ex + (f" @ {p['name']}" if tail else "")
-            name = _pname(_pfill(pat, f, sp if sv else {}, lb, p["name"]) + sfx)
-            n = 1
-            while name.casefold() in used:
-                n += 1
-                name = _pname(_pfill(pat, f, sp if sv else {}, f"{lb} ({n})", p["name"]) + ("" if has("name") else f" ({n})") + sfx)
             pick = c["bases"].get(_mtype(f.get("material"), types, c["sfx"]), "") if c["base"] == "pick" else ""
             base = _base(bases, f, nz, pick, c["sfx"])
             if not base:
@@ -3543,59 +3535,78 @@ def build_presets(c: dict, spools: list, only: str = "",
                         "sid": sp.get("id"),
                     })
                 continue
-            matched.add(key)
-            used.add(name.casefold())
-            d = {"type": "filament", "name": name, "from": "User", "version": PLUGIN_VERSION, "instantiation": "true",
-                 "inherits": base,
-                 "filament_settings_id": [name], "compatible_printers": nz, "compatible_printers_condition": ""}
-            tk = c["take"]
-            hx = _first_hex(f)
-            if hx and tk["colour"]:
-                d["default_filament_colour"] = ["#" + hx.upper()]
-            ven = (f.get("vendor") or {}).get("name")
-            if ven:
-                d["filament_vendor"] = [ven]
-            for k, keys, on in (("settings_extruder_temp", ("nozzle_temperature", "nozzle_temperature_initial_layer"), tk["temps"]),
-                                ("settings_bed_temp", BED_KEYS, tk["temps"]),
-                                ("density", ("filament_density",), tk["dens"]), ("diameter", ("filament_diameter",), tk["dens"])):
-                v = _num_or(f.get(k))
-                if v and on:
-                    d.update({x: [str(v)] for x in keys})
-            cost = _kg_cost(sp, f) if tk["cost"] else None
-            if cost:
-                d["filament_cost"] = [str(cost)]
-            exp, expn, lvl, tv = {}, {}, {}, {}
-            if c["tune"]["on"]:
-                tv, lvl = tune_of(sp, c["per"])
-                vnt = _nzs(_bval(base, "filament_extruder_variant"))
-                for t in TUNE:
-                    if not c["tune"]["keys"][t[0]]:
-                        continue
-                    v = _tres(tv, t[0], p["name"], None)
-                    if len(vnt) > 1 and _tsplit(tv, t[0], p["name"]):
-                        bv = _cells(_bval(base, t[3]))
-                        m = {n: _tres(tv, t[0], p["name"], n) for n in dict.fromkeys(vnt)}
-                        col = [str(m[n]) if m[n] is not None else bv[i] if i < len(bv) and bv[i] else
-                               bv[0] if bv and bv[0] else None for i, n in enumerate(vnt)]
-                        if None not in col:
-                            d[t[3]] = col
-                            expn[t[0]] = {n: _num_or(col[vnt.index(n)]) for n in m}
+            m = _os_of(sp, c["per"]) if c["sync"]["on"] else {}
+            pns = {p["name"].casefold(), g.casefold()}
+            bk: dict = {}
+            for x in nz:
+                bk.setdefault(_nsz(x), []).append(x)
+            split = len(bk) > 1 and bool(_os_sizes(m, pns) & set(bk))
+            parts = list(bk.items()) if split else [(next(iter(bk)) if len(bk) == 1 else "", nz)]
+            base0 = base
+            for sz, cp in parts:
+                base = (_base(bases, f, cp, pick, c["sfx"]) or base0) if split else base0
+                # Without {name} in the pattern, what tells presets apart goes on the end.
+                ex = "" if has("name") else lb[len(raw[id(sp)]):]
+                sfx = ex + (f" @ {p['name']}" if tail else "") + (f" ({sz} nozzle)" if split and sz else "")
+                name = _pname(_pfill(pat, f, sp if sv else {}, lb, p["name"]) + sfx)
+                n = 1
+                while name.casefold() in used:
+                    n += 1
+                    name = _pname(_pfill(pat, f, sp if sv else {}, f"{lb} ({n})", p["name"]) + ("" if has("name") else f" ({n})") + sfx)
+                matched.add(key)
+                used.add(name.casefold())
+                d = {"type": "filament", "name": name, "from": "User", "version": PLUGIN_VERSION, "instantiation": "true",
+                     "inherits": base,
+                     "filament_settings_id": [name], "compatible_printers": cp, "compatible_printers_condition": ""}
+                tk = c["take"]
+                hx = _first_hex(f)
+                if hx and tk["colour"]:
+                    d["default_filament_colour"] = ["#" + hx.upper()]
+                ven = (f.get("vendor") or {}).get("name")
+                if ven:
+                    d["filament_vendor"] = [ven]
+                for k, keys, on in (("settings_extruder_temp", ("nozzle_temperature", "nozzle_temperature_initial_layer"), tk["temps"]),
+                                    ("settings_bed_temp", BED_KEYS, tk["temps"]),
+                                    ("density", ("filament_density",), tk["dens"]), ("diameter", ("filament_diameter",), tk["dens"])):
+                    v = _num_or(f.get(k))
+                    if v and on:
+                        d.update({x: [str(v)] for x in keys})
+                cost = _kg_cost(sp, f) if tk["cost"] else None
+                if cost:
+                    d["filament_cost"] = [str(cost)]
+                exp, expn, lvl, tv = {}, {}, {}, {}
+                if c["tune"]["on"]:
+                    tv, lvl = tune_of(sp, c["per"])
+                    vnt = _nzs(_bval(base, "filament_extruder_variant"))
+                    for t in TUNE:
+                        if not c["tune"]["keys"][t[0]]:
+                            continue
+                        v = _tres(tv, t[0], p["name"], None)
+                        if len(vnt) > 1 and _tsplit(tv, t[0], p["name"]):
+                            bv = _cells(_bval(base, t[3]))
+                            m = {n: _tres(tv, t[0], p["name"], n) for n in dict.fromkeys(vnt)}
+                            col = [str(m[n]) if m[n] is not None else bv[i] if i < len(bv) and bv[i] else
+                                   bv[0] if bv and bv[0] else None for i, n in enumerate(vnt)]
+                            if None not in col:
+                                d[t[3]] = col
+                                expn[t[0]] = {n: _num_or(col[vnt.index(n)]) for n in m}
+                                if t[0] == "pa":
+                                    d["enable_pressure_advance"] = ["1"]
+                                exp[t[0]] = [_num_or(x) for x in col]
+                                continue
+                        if v is not None:
+                            d[t[3]] = [str(v)]
                             if t[0] == "pa":
                                 d["enable_pressure_advance"] = ["1"]
-                            exp[t[0]] = [_num_or(x) for x in col]
-                            continue
-                    if v is not None:
-                        d[t[3]] = [str(v)]
-                        if t[0] == "pa":
-                            d["enable_pressure_advance"] = ["1"]
-                    exp[t[0]] = v if v is not None else _nums(_bval(base, t[3]))
-            own = {t[3] for t in TUNE if c["tune"]["on"] and c["tune"]["keys"][t[0]]}
-            if own & {"pressure_advance"}:
-                own.add("enable_pressure_advance")
-            extra_applied = _apply_orca_extras(d, sp, f, c["per"], base, own) if c["extra_map"] else {}
-            osv = _apply_os(d, sp, c["per"], p["name"], base, own) if c["sync"]["on"] else {}
-            out.append({"file": name + ".json", "json": d, "spool": sp, "printer": p, "cost": cost, "exp": exp,
-                        "expn": expn, "lvl": lvl, "tv": tv, "extra": extra_applied, "os": osv})
+                        exp[t[0]] = v if v is not None else _nums(_bval(base, t[3]))
+                own = {t[3] for t in TUNE if c["tune"]["on"] and c["tune"]["keys"][t[0]]}
+                if own & {"pressure_advance"}:
+                    own.add("enable_pressure_advance")
+                extra_applied = _apply_orca_extras(d, sp, f, c["per"], base, own) if c["extra_map"] else {}
+                osv = _apply_os(d, m, pns, sz, base, own)
+                out.append({"file": name + ".json", "json": d, "spool": sp, "printer": p, "cost": cost, "exp": exp,
+                            "expn": expn, "lvl": lvl, "tv": tv, "extra": extra_applied, "os": osv,
+                            "size": sz, "pns": sorted(pns)})
     if skipped is not None:
         skipped.extend(v for k, v in unmatched.items() if k not in matched)
     return out
@@ -3988,22 +3999,70 @@ def _os_of(sp: dict, per: str) -> dict:
     return {sc: {**f.get(sc, {}), **s.get(sc, {})} for sc in set(f) | set(s)}
 
 
-def _apply_os(d: dict, sp: dict, per: str, pname: str, base: str, own: set) -> dict:
-    """Settings saved from OrcaSlicer: all printers first, then this printer's own."""
-    m = _os_of(sp, per)
+NZ_SC = re.compile(r"^(?:(.*?)[\s@(]+)?(\d+\.\d+|\d+(?=\s*mm))\s*(?:mm)?\s*(?:nozzle)?\)?$", re.I)
+
+
+def _nsz(name: object) -> str:
+    """ "Creality Ender-3 S1 Plus 0.2 nozzle" -> "0.2"."""
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(?:mm\s*)?nozzle", str(name or ""), re.I)
+    return f"{float(m.group(1)):g}" if m else ""
+
+
+def _osc(sc: str) -> tuple[str, str]:
+    """A nozzle scope as (printer or "", size): "0.2", "0.2mm", "Ender 0.2mm", "Ender@0.2mm"."""
+    m = NZ_SC.match(sc.strip())
+    return ((m.group(1) or "").strip().casefold(), f"{float(m.group(2)):g}") if m else ("", "")
+
+
+def _os_hits(m: dict, pns: set, size: str) -> list[tuple[int, str]]:
+    """The scopes that reach one preset, weakest first: all printers, printer, nozzle size, printer and nozzle size."""
+    out = []
+    for sc in m:
+        if sc == "*":
+            r = 0
+        elif sc.strip().casefold() in pns:
+            r = 1
+        else:
+            pn, sz = _osc(sc)
+            if not sz or sz != size or (pn and pn not in pns):
+                continue
+            r = 3 if pn else 2
+        out.append((r, sc))
+    return sorted(out)
+
+
+def _os_sizes(m: dict, pns: set) -> set:
+    """Nozzle sizes with their own values for this printer."""
+    out = set()
+    for sc in m:
+        if sc != "*" and m[sc] and sc.strip().casefold() not in pns:
+            pn, sz = _osc(sc)
+            if sz and (not pn or pn in pns):
+                out.add(sz)
+    return out
+
+
+def _os_res(m: dict, pns: set, size: str) -> dict:
+    out = {}
+    for _, sc in _os_hits(m, pns, size):
+        out.update({k: (sc, v) for k, v in m[sc].items()})
+    return out
+
+
+def _apply_os(d: dict, m: dict, pns: set, size: str, base: str, own: set) -> dict:
+    """Settings saved from OrcaSlicer, the most specific scope winning."""
     out: dict = {}
-    for sc in ("*", pname):
-        for k, v in m.get(sc, {}).items():
-            if k in own or k in FS_SKIP or k in PRESET_RESERVED_KEYS:
-                continue
-            b = _orca_base(base, k)
-            if b is None:
-                continue
-            if not _orca_fits(b, [x.strip() for x in re.split(r"[,;]", v.replace('"', "")) if x.strip()] or [v], k):
-                log.warning("OrcaSlicer setting %s from Spoolman skipped: %r doesn't suit it", k, v)
-                continue
-            d[k] = v
-            out[k] = (sc, v)
+    for k, (sc, v) in _os_res(m, pns, size).items():
+        if k in own or k in FS_SKIP or k in PRESET_RESERVED_KEYS:
+            continue
+        b = _orca_base(base, k)
+        if b is None:
+            continue
+        if not _orca_fits(b, [x.strip() for x in re.split(r"[,;]", v.replace('"', "")) if x.strip()] or [v], k):
+            log.warning("OrcaSlicer setting %s from Spoolman skipped: %r doesn't suit it", k, v)
+            continue
+        d[k] = v
+        out[k] = (sc, v)
     return out
 
 
@@ -4047,6 +4106,11 @@ def fs_scan() -> list[dict]:
         return []
     own = {t[3] for t in TUNE if c["tune"]["on"] and c["tune"]["keys"][t[0]]} | {"enable_pressure_advance"}
     sp, f = e["spool"], e["spool"]["filament"]
+    try:
+        size = _nsz(api[0].printers.selected_preset().name) or e["size"]
+    except Exception:
+        size = e["size"]
+    pr = e["printer"]["name"]
     spool = c["per"] == "spool"
     items = []
     for k in ed.config_keys():
@@ -4057,7 +4121,8 @@ def fs_scan() -> list[dict]:
             continue
         items.append({"id": f"{e['json']['name']}|{k}", "k": k, "label": fs_label(k), "new": nv, "old": ov,
                       "nshow": fs_show(nv), "oshow": fs_show(ov), "base": (e["os"].get(k) or (None, None))[1],
-                      "preset": e["json"]["name"], "printer": e["printer"]["name"],
+                      "preset": e["json"]["name"], "printer": pr, "size": size, "pns": e["pns"],
+                      "nscope": f"{pr} {size}mm" if size else "",
                       "ent": "spool" if spool else "filament", "eid": sp.get("id") if spool else f.get("id"), "fid": f.get("id"),
                       "name": str(f.get("name") or f"Spool #{sp.get('id')}"), "c": _first_hex(f)})
     return items[:40]
@@ -4072,7 +4137,7 @@ def fs_check(items: list[dict]) -> dict:
         if key not in got:
             got[key] = _os((sm_req("GET", f"{x['ent']}/{x['eid']}") or {}).get("extra"))
         m = got[key]
-        cur = m.get(x["printer"], {}).get(x["k"], m.get("*", {}).get(x["k"]))
+        cur = _os_res(m, set(x["pns"]), x["size"]).get(x["k"], (None, None))[1]
         x["clash"] = cur is not None and cur != x["base"] and cur != x["new"]
         x["sm"] = cur
         x["smshow"] = fs_show(cur) if cur is not None else ""
@@ -4140,10 +4205,23 @@ def _fs_write(ent: str, eid, fn) -> None:
     sm_patch(f"{ent}/{eid}", {"extra": _extra_raw({OS_KEY: json.dumps(m, sort_keys=True) if m else ""}, raw)})
 
 
+def _fs_put(m: dict, x: dict, how: str) -> None:
+    """One edit into orca_settings, cleared from the narrower scopes that would hide it here."""
+    hits = _os_hits(m, set(x["pns"]), x["size"])
+    r = {"all": 0, "printer": 1, "nozzle": 3}[how]
+    for hr, sc in hits:
+        if hr > r and (r == 0 or hr != 2) or hr == 0 and how == "all" and x.get("own"):
+            m[sc].pop(x["k"], None)
+    if how == "all" and x.get("own"):
+        return
+    sc = next((s for hr, s in hits if hr == r), None) or ("*" if r == 0 else x["printer"] if r == 1 else x["nscope"])
+    m.setdefault(sc, {})[x["k"]] = x["new"]
+
+
 def fs_apply(pick: object, never: bool = False) -> dict:
-    """Saves the chosen OrcaSlicer edits to Spoolman. pick: {id: "printer" | "all" | "skip"}."""
+    """Saves the chosen OrcaSlicer edits to Spoolman. pick: {id: "nozzle" | "printer" | "all" | "skip"}."""
     pick = pick if isinstance(pick, dict) else {}
-    items = [x for i, x in _fs["pend"].items() if pick.get(i) in ("printer", "all")]
+    items = [x for i, x in _fs["pend"].items() if pick.get(i) in ("printer", "all") or pick.get(i) == "nozzle" and x.get("nscope")]
     if never:
         names = {x["preset"] for x in _fs["pend"].values()}
         cfg_edit(lambda s: s.update(fs_never=(list(s.get("fs_never") or []) + sorted(names))[-200:]))
@@ -4164,14 +4242,7 @@ def fs_apply(pick: object, never: bool = False) -> dict:
         for (ent, eid), xs in by.items():
             def edit(m, xs=xs):
                 for x in xs:
-                    if pick[x["id"]] == "all" and x.get("own"):
-                        for sc in ("*", x["printer"]):
-                            m.get(sc, {}).pop(x["k"], None)
-                    elif pick[x["id"]] == "all":
-                        m.setdefault("*", {})[x["k"]] = x["new"]
-                        m.get(x["printer"], {}).pop(x["k"], None)
-                    else:
-                        m.setdefault(x["printer"], {})[x["k"]] = x["new"]
+                    _fs_put(m, x, pick[x["id"]])
             _fs_write(ent, eid, edit)
     except Exception as exc:
         log.warning("Saving OrcaSlicer settings to Spoolman failed: %s", exc)
@@ -9875,7 +9946,7 @@ EDITOR_JS = r"""
   function fsDraw() {
     var it = fsI.items, x0 = it[0], cl = it.filter(function (x) { return x.clash; }), ok = it.filter(function (x) { return !x.clash; });
     var seg = function (id, opts) { return '<span class="fsg">' + opts.map(function (o) { return '<button type="button" data-fs="' + esc(id) + '" data-v="' + o[0] + '" class="' + (fsP[id] === o[0] ? "on" : "") + '">' + esc(o[1]) + '</button>'; }).join("") + '</span>'; };
-    var sc = function (x) { return seg(x.id, [["printer", x.printer + " Only"], ["all", "All Printers"]]); };
+    var sc = function (x) { return seg(x.id, (x.nscope ? [["nozzle", x.nscope + " Only"]] : []).concat([["printer", x.printer + " Only"], ["all", "All Printers"]])); };
     pc.innerHTML = '<div class="dcard fs"><div class="dh"><span class="pulse"></span>' + (ok.length ? "Save OrcaSlicer Changes to Spoolman?" : "Changed in Both Places") + '</div>' +
       '<p style="margin-top:0">' + (ok.length ? "You changed a Spoolio preset in OrcaSlicer. Save the changes to Spoolman so they come back at the next Spoolio sync." : "These settings changed in OrcaSlicer and in Spoolman since the last sync. Pick the value to keep.") + '</p>' +
       '<div class="fsh"><span class="d" style="background:#' + esc(x0.c || "555555") + '"></span><b>' + esc(x0.preset) + '</b></div>' +
@@ -10941,7 +11012,7 @@ PRESET_JS = r"""
     var fl = (I && I.fs) || [];
     RV.dataset.m = "rv";
     if (!fl.length) { RV.hidden = true; return; }
-    RV.innerHTML = '<div class="pop" role="dialog" aria-modal="true"><b>OrcaSlicer Settings in Spoolman</b><div class="note">Settings saved from OrcaSlicer. Anything not listed comes from the base preset. Remove a setting to go back to the base value. Printer values take priority over All Printers values.</div>' +
+    RV.innerHTML = '<div class="pop" role="dialog" aria-modal="true"><b>OrcaSlicer Settings in Spoolman</b><div class="note">Settings saved from OrcaSlicer. Anything not listed comes from the base preset. Remove a setting to go back to the base value. Nozzle size values take priority over printer values, and printer values over All Printers values.</div>' +
       fl.map(function (f, i) {
         var g = {}, h = "";
         f.rows.forEach(function (r) { (g[r.sc] = g[r.sc] || []).push(r); });

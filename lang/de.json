@@ -539,7 +539,7 @@
  "Setting": "Einstellung",
  "Settings": "Einstellungen",
  "Settings & about": "Einstellungen & Info",
- "Settings saved from OrcaSlicer. Anything not listed comes from the base preset. Remove a setting to go back to the base value. Printer values take priority over All Printers values.": "Aus OrcaSlicer gespeicherte Einstellungen. Alles, was nicht aufgeführt ist, kommt aus dem Basisprofil. Entferne eine Einstellung, um zum Basiswert zurückzukehren. Druckerwerte haben Vorrang vor „Alle Drucker“.",
+ "Settings saved from OrcaSlicer. Anything not listed comes from the base preset. Remove a setting to go back to the base value. Nozzle size values take priority over printer values, and printer values over All Printers values.": "Aus OrcaSlicer gespeicherte Einstellungen. Alles, was nicht aufgeführt ist, kommt aus dem Basisprofil. Entferne eine Einstellung, um zum Basiswert zurückzukehren. Werte für eine Düsengröße haben Vorrang vor Druckerwerten, Druckerwerte vor „Alle Drucker“.",
  "Shared by every spool of this filament.": "Gilt für alle Spulen dieses Filaments.",
  "Sharp": "Eckig",
  "Show Filament Check Notifications": "Hinweise der Filamentprüfung anzeigen",
