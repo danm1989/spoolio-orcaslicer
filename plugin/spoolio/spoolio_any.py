@@ -2879,7 +2879,7 @@ def editor_data() -> dict:
     out = []
     for f in sorted(fields, key=lambda x: (x.get("order") or 0, x.get("name") or "")):
         if isinstance(f, dict) and f.get("key") and f.get("field_type") in FIELD_TYPES \
-                and f["key"] not in TUNE_KEYS | NZ_KEYS and f["key"] not in TUNE_OLD.values() and f["key"] not in (PA_BY, PA_BYN):
+                and f["key"] not in TUNE_KEYS | NZ_KEYS | SZ_KEYS and f["key"] not in TUNE_OLD.values() and f["key"] not in (PA_BY, PA_BYN):
             out.append({"key": f["key"], "name": f.get("name") or f["key"], "type": f["field_type"],
                         "unit": f.get("unit") or "", "choices": f.get("choices") or [],
                         "multi": bool(f.get("multi_choice"))})
@@ -2894,9 +2894,11 @@ def _use_data() -> dict:
     prs = [{"id": p["id"], "name": p["name"]} for p in printers_cfg() if c["printers"].get(p["id"], {}).get("on")]
     tn = c["on"] and c["tune"]["on"]
     pnz = {p["name"]: n for p in prs if len(n := _snap["nz"].get(c["printers"][p["id"]].get("group") or "", [])) > 1}
+    szs = {_nsz(n) for p in prs for n in _snap["groups"].get(c["printers"][p["id"]].get("group") or "", [])} - {""}
     return {"use_printers": prs if c["on"] else [], "use": c["use"],
             "tune": {"on": tn, "per": c["per"], "printers": [p["name"] for p in prs], "pnz": pnz,
                      "nozzles": [n for n in NZ_ORDER if any(n in v for v in pnz.values())],
+                     "sizes": sorted(szs, key=float) if len(szs) > 1 else [],
                      "keys": [{"k": t[0], "key": t[1], "l": t[2], "u": t[4]} for t in TUNE if c["tune"]["keys"][t[0]]]}}
 
 
@@ -3535,12 +3537,14 @@ def build_presets(c: dict, spools: list, only: str = "",
                         "sid": sp.get("id"),
                     })
                 continue
-            m = _os_of(sp, c["per"]) if c["sync"]["on"] else {}
+            osm = _os_of(sp, c["per"]) if c["sync"]["on"] else {}
             pns = {p["name"].casefold(), g.casefold()}
             bk: dict = {}
             for x in nz:
                 bk.setdefault(_nsz(x), []).append(x)
-            split = len(bk) > 1 and bool(_os_sizes(m, pns) & set(bk))
+            tks = [t[0] for t in TUNE if c["tune"]["on"] and c["tune"]["keys"][t[0]]]
+            tsz = _tsizes(tune_of(sp, c["per"])[0], tks, pns) if tks else set()
+            split = len(bk) > 1 and bool((_os_sizes(osm, pns) | tsz) & set(bk))
             parts = list(bk.items()) if split else [(next(iter(bk)) if len(bk) == 1 else "", nz)]
             base0 = base
             for sz, cp in parts:
@@ -3581,10 +3585,10 @@ def build_presets(c: dict, spools: list, only: str = "",
                     for t in TUNE:
                         if not c["tune"]["keys"][t[0]]:
                             continue
-                        v = _tres(tv, t[0], p["name"], None)
+                        v = _tres(tv, t[0], p["name"], None, sz, pns)
                         if len(vnt) > 1 and _tsplit(tv, t[0], p["name"]):
                             bv = _cells(_bval(base, t[3]))
-                            m = {n: _tres(tv, t[0], p["name"], n) for n in dict.fromkeys(vnt)}
+                            m = {n: _tres(tv, t[0], p["name"], n, sz, pns) for n in dict.fromkeys(vnt)}
                             col = [str(m[n]) if m[n] is not None else bv[i] if i < len(bv) and bv[i] else
                                    bv[0] if bv and bv[0] else None for i, n in enumerate(vnt)]
                             if None not in col:
@@ -3603,7 +3607,7 @@ def build_presets(c: dict, spools: list, only: str = "",
                 if own & {"pressure_advance"}:
                     own.add("enable_pressure_advance")
                 extra_applied = _apply_orca_extras(d, sp, f, c["per"], base, own) if c["extra_map"] else {}
-                osv = _apply_os(d, m, pns, sz, base, own)
+                osv = _apply_os(d, osm, pns, sz, base, own)
                 out.append({"file": name + ".json", "json": d, "spool": sp, "printer": p, "cost": cost, "exp": exp,
                             "expn": expn, "lvl": lvl, "tv": tv, "extra": extra_applied, "os": osv,
                             "size": sz, "pns": sorted(pns)})
@@ -3786,12 +3790,14 @@ PA_BY = "pressure_advance_printers"
 NZ = "_nozzles"
 NZ_KEYS = {t[1] + NZ for t in TUNE}
 PA_BYN = PA_BY + NZ
+SZ = "_sizes"
+SZ_KEYS = {t[1] + SZ for t in TUNE}
 NZ_ORDER = ("Standard", "High Flow", "TPU High Flow", "E3D High Flow", "Extra High Flow")
 TAKE = ("colour", "temps", "dens", "cost")
 PRESET_RESERVED_KEYS = (
     {"type", "name", "from", "version", "instantiation", "inherits",
      "filament_settings_id", "compatible_printers", "compatible_printers_condition", "tag"}
-    | set(TUNE_OLD.values()) | {PA_BY, PA_BYN, "orca_settings"} | NZ_KEYS
+    | set(TUNE_OLD.values()) | {PA_BY, PA_BYN, "orca_settings"} | NZ_KEYS | SZ_KEYS
 )
 BED_KEYS = tuple(f"{x}_plate_temp{y}" for x in ("supertack", "cool", "textured_cool", "eng", "hot", "textured")
                  for y in ("", "_initial_layer"))
@@ -4107,7 +4113,7 @@ def fs_scan() -> list[dict]:
     own = {t[3] for t in TUNE if c["tune"]["on"] and c["tune"]["keys"][t[0]]} | {"enable_pressure_advance"}
     sp, f = e["spool"], e["spool"]["filament"]
     try:
-        size = _nsz(api[0].printers.selected_preset().name) or e["size"]
+        size = _nsz(api[0].printers.selected_preset_name()) or e["size"]
     except Exception:
         size = e["size"]
     pr = e["printer"]["name"]
@@ -4293,6 +4299,8 @@ def _xv(ex: object, key: str):
         return _pbn(v)
     if key in NZ_KEYS:
         return _nmap(v)
+    if key in SZ_KEYS:
+        return _nmap(v, 60)
     return _num_or(v) if not isinstance(v, bool) else None
 
 
@@ -4303,27 +4311,51 @@ def _tvals(ex: object) -> dict:
             out[k] = _xv(ex, old)
     out["by"], out["byn"] = _xv(ex, PA_BY), _xv(ex, PA_BYN)
     out["nz"] = {t[0]: _xv(ex, t[1] + NZ) for t in TUNE}
+    out["sz"] = {t[0]: _xv(ex, t[1] + SZ) for t in TUNE}
     return out
 
 
 def tune_of(sp: dict, per: str) -> tuple[dict, dict]:
     """Tuning for a spool: its own values first (one preset per spool only), then its filament's."""
     f = _tvals((sp.get("filament") or {}).get("extra"))
-    s = _tvals(sp.get("extra")) if per == "spool" else {"by": {}, "byn": {}, "nz": {}}
+    s = _tvals(sp.get("extra")) if per == "spool" else {"by": {}, "byn": {}, "nz": {}, "sz": {}}
     lvl = {}
-    out = {"nz": {}}
+    out = {"nz": {}, "sz": {}}
     for t in TUNE:
         k = t[0]
-        w = s if s.get(k) is not None or s["nz"].get(k) else f
-        out[k], out["nz"][k], lvl[k] = w[k], w["nz"][k], "spool" if w is s else "fil"
+        w = s if s.get(k) is not None or s["nz"].get(k) or s["sz"].get(k) else f
+        out[k], out["nz"][k], out["sz"][k], lvl[k] = w[k], w["nz"][k], w["sz"][k], "spool" if w is s else "fil"
     out["by"] = {**f["by"], **s["by"]}
     out["byn"] = {p: (s if p in s["by"] or p in s["byn"] else f)["byn"].get(p, {}) for p in {*f["byn"], *s["byn"]}}
     lvl["by"] = "spool" if s["by"] or s["byn"] else "fil"
     return out, lvl
 
 
-def _tres(tv: dict, k: str, pr: str, nz: str | None):
-    """The value for printer pr and nozzle type nz: printer and nozzle, printer, nozzle, then All."""
+def _tszk(tv: dict, k: str, pns: set, sz: str) -> str | None:
+    """The nozzle size scope holding k for this printer and size: printer and size first, then size."""
+    best = None
+    for sc in tv.get("sz", {}).get(k) or {}:
+        pn, s2 = _osc(sc)
+        if s2 and s2 == sz and (not pn or pn in pns) and (best is None or pn):
+            best = sc
+    return best
+
+
+def _tsizes(tv: dict, keys, pns: set) -> set:
+    out = set()
+    for k in keys:
+        for sc in tv.get("sz", {}).get(k) or {}:
+            pn, s2 = _osc(sc)
+            if s2 and (not pn or pn in pns):
+                out.add(s2)
+    return out
+
+
+def _tres(tv: dict, k: str, pr: str, nz: str | None, sz: str = "", pns: set | None = None):
+    """The value for printer pr, nozzle type nz and nozzle size sz:
+    printer and size, size, printer and nozzle type, printer, nozzle type, then All."""
+    if sz and (sc := _tszk(tv, k, pns or {pr.casefold()}, sz)):
+        return tv["sz"][k][sc]
     m = tv["nz"].get(k) or {}
     if k == "pa":
         for v in ((tv["byn"].get(pr) or {}).get(nz) if nz else None, tv["by"].get(pr), m.get(nz) if nz else None):
@@ -4361,20 +4393,21 @@ def _fields(ent: str, want: dict) -> None:
 def _tune_fields(ent: str, keys: list[str]) -> None:
     names = {t[1]: t[2] for t in TUNE}
     names.update({t[1] + NZ: t[2] + " by Nozzle" for t in TUNE})
+    names.update({t[1] + SZ: t[2] + " by Nozzle Size" for t in TUNE})
     names[PA_BY] = "Pressure Advance by Printer"
     names[PA_BYN] = "Pressure Advance by Printer and Nozzle"
-    _fields(ent, {k: (names[k], "text" if k in (PA_BY, PA_BYN) or k in NZ_KEYS else "float") for k in keys})
+    _fields(ent, {k: (names[k], "text" if k in (PA_BY, PA_BYN) or k in NZ_KEYS | SZ_KEYS else "float") for k in keys})
 
 
 def tune_save(ent: str, eid: int, vals: dict) -> None:
     """Writes tuning values to a Spoolman filament or spool; an empty value removes it."""
-    vals = {k: v for k, v in vals.items() if k in TUNE_KEYS or k in NZ_KEYS or k in (PA_BY, PA_BYN)}
+    vals = {k: v for k, v in vals.items() if k in TUNE_KEYS | NZ_KEYS | SZ_KEYS or k in (PA_BY, PA_BYN)}
     if not vals or not eid:
         return
     sent = {}
     for k, v in vals.items():
-        if k in (PA_BY, PA_BYN) or k in NZ_KEYS:
-            m = _nmap(v, 40) if k == PA_BY else _pbn(v) if k == PA_BYN else _nmap(v)
+        if k in (PA_BY, PA_BYN) or k in NZ_KEYS | SZ_KEYS:
+            m = _nmap(v, 40) if k == PA_BY else _pbn(v) if k == PA_BYN else _nmap(v, 60) if k in SZ_KEYS else _nmap(v)
             sent[k] = json.dumps(m) if m else ""
         else:
             n = _num_or(v)
@@ -4410,20 +4443,20 @@ def tune_orca() -> dict:
     who = next((x["name"] for x in printers_cfg()
                 if pr in groups.get(c["printers"].get(x["id"], {}).get("group") or _guess(x, groups), [])), "")
     name = p.name.split("/")[-1] if p.name.startswith("_local/") else p.name
-    return {"ok": True, "vals": vals, "nz": nz, "printer": who, "preset": name}
+    return {"ok": True, "vals": vals, "nz": nz, "printer": who, "preset": name, "size": _nsz(pr)}
 
 
-def _tune_item(src: str, sp: dict, p: dict, k: str, old, new, lvl: str, nz: str = "") -> dict | None:
+def _tune_item(src: str, sp: dict, p: dict, k: str, old, new, lvl: str, nz: str = "", szk: str | None = None) -> dict | None:
     olds = [x for x in (old if isinstance(old, list) else [old]) if x is not None]
     if new is None or any(abs(float(new) - float(x)) < 1e-6 for x in olds):
         return None
     old = olds[0] if olds else None
     f = sp.get("filament") or {}
-    iid = f"{f.get('id')}|{sp.get('id') if lvl == 'spool' else ''}|{p['id']}|{k}|{new}" + (f"|{nz}" if nz else "")
+    iid = f"{f.get('id')}|{sp.get('id') if lvl == 'spool' else ''}|{p['id']}|{k}|{new}" + (f"|{nz}" if nz else "") + (f"|{szk}" if szk else "")
     if iid in (cfg().get("tune_skip") or []):
         return None
-    lab = next(t[2] for t in TUNE if t[0] == k) + (f" ({nz})" if nz else "")
-    return {"id": iid, "src": src, "fid": f.get("id"), "sid": sp.get("id"), "lvl": lvl, "k": k, "label": lab, "nz": nz,
+    lab = next(t[2] for t in TUNE if t[0] == k) + (f" ({nz})" if nz else "") + (f" ({_osc(szk)[1]}mm Nozzle)" if szk else "")
+    return {"id": iid, "src": src, "fid": f.get("id"), "sid": sp.get("id"), "lvl": lvl, "k": k, "label": lab, "nz": nz, "szk": szk,
             "pid": p["id"], "printer": p["name"], "name": str(f.get("name") or f"Spool #{sp.get('id')}"),
             "c": _first_hex(f), "old": old, "new": new}
 
@@ -4456,10 +4489,11 @@ def tune_check(ctx) -> None:
             for j in rows:
                 x = _num_or(col[j].strip())
                 nz = vnt[j] if owner and j < len(vnt) and len(vnt) == len(owner) else ""
+                szk = _tszk(e["tv"], t[0], set(e["pns"]), e["size"]) if e.get("size") and e["tv"] else None
                 if en and nz in en:
-                    it = _tune_item("slice", e["spool"], e["printer"], t[0], en[nz], x, lvl, nz)
+                    it = _tune_item("slice", e["spool"], e["printer"], t[0], en[nz], x, lvl, nz, szk)
                 elif x is not None and not any(o is not None and abs(x - o) < 1e-6 for o in exps):
-                    it = _tune_item("slice", e["spool"], e["printer"], t[0], exp, x, lvl)
+                    it = _tune_item("slice", e["spool"], e["printer"], t[0], exp, x, lvl, "", szk)
                 else:
                     continue
                 if it and it["id"] not in _tune_q:
@@ -4655,7 +4689,17 @@ def tune_apply(ids: object, save: bool) -> dict:
     try:
         for x in items:
             nz = x.get("nz") or ""
-            if x["k"] == "pa":
+            if x.get("szk"):
+                key = next(t[1] for t in TUNE if t[0] == x["k"]) + SZ
+                ent, eid = ("spool", x["sid"]) if x["lvl"] == "spool" and x["k"] != "pa" else ("filament", x["fid"])
+                m = _xv((sm_req("GET", f"{ent}/{eid}") or {}).get("extra"), key)
+                if x["k"] == "pa" and x["szk"] not in m and x.get("sid"):
+                    sm = _xv((sm_req("GET", f"spool/{x['sid']}") or {}).get("extra"), key)
+                    if x["szk"] in sm:
+                        ent, eid, m = "spool", x["sid"], sm
+                m[x["szk"]] = x["new"]
+                tune_save(ent, eid, {key: m})
+            elif x["k"] == "pa":
                 ent, eid = "filament", x["fid"]
                 # Per spool, the spool's own value wins.
                 if x.get("sid") and parse_presets(cfg().get("presets"))["per"] == "spool":
@@ -9432,7 +9476,8 @@ EDITOR_JS = r"""
   var perSp = function () { return !!(D && D.tune && D.tune.per === "spool"); };
   var tset = function () { return perSp() && tg === "spool" ? "ts" : "tf"; };
   var NZO = ["Standard", "High Flow", "TPU High Flow", "E3D High Flow", "Extra High Flow"];
-  var tblank = function () { var o = { by: {}, byn: {}, nz: {} }; Object.keys(TX).forEach(function (k) { o[k] = ""; o.nz[k] = {}; }); return o; };
+  var tblank = function () { var o = { by: {}, byn: {}, nz: {}, sz: {} }; Object.keys(TX).forEach(function (k) { o[k] = ""; o.nz[k] = {}; o.sz[k] = {}; }); return o; };
+  var szn = function (m) { var o = {}; Object.keys(nums(m)).forEach(function (sc) { var x = /^\s*(\d*\.?\d+)\s*(mm)?\s*$/i.exec(sc); o[x ? parseFloat(x[1]) + "mm" : sc] = cl(m[sc]); }); return o; };
   var nums = function (m) { var o = {}; if (m && typeof m === "object") Object.keys(m).forEach(function (n) { if (typeof m[n] === "number") o[n] = cl(m[n]); }); return o; };
   function tv(ex) {
     ex = ex || {};
@@ -9440,6 +9485,7 @@ EDITOR_JS = r"""
     Object.keys(TX).forEach(function (k) {
       var v = dec(dec(ex[TX[k]])); if (typeof v !== "number" && TO[k]) v = dec(dec(ex[TO[k]])); o[k] = typeof v === "number" ? cl(v) : "";
       o.nz[k] = nums(dec(dec(ex[TX[k] + "_nozzles"])));
+      o.sz[k] = szn(dec(dec(ex[TX[k] + "_sizes"])));
     });
     if (by && typeof by === "object") Object.keys(by).forEach(function (p) { if (typeof by[p] === "number") o.by[p] = cl(by[p]); });
     if (byn && typeof byn === "object") Object.keys(byn).forEach(function (p) { var m = nums(byn[p]); if (Object.keys(m).length) o.byn[p] = m; });
@@ -9448,11 +9494,22 @@ EDITOR_JS = r"""
   function tfrom(t) {
     var o = tblank();
     if (t) {
-      Object.keys(TX).forEach(function (k) { o[k] = t[k] == null ? "" : cl(t[k]); o.nz[k] = nums((t.nz || {})[k]); });
+      Object.keys(TX).forEach(function (k) { o[k] = t[k] == null ? "" : cl(t[k]); o.nz[k] = nums((t.nz || {})[k]); o.sz[k] = szn((t.sz || {})[k]); });
       Object.keys(t.by || {}).forEach(function (p) { o.by[p] = cl(t.by[p]); });
       Object.keys(t.byn || {}).forEach(function (p) { o.byn[p] = nums(t.byn[p]); });
     }
     return o;
+  }
+  var hasSz = function (o) { return Object.keys(o.sz).some(function (k) { return Object.keys(o.sz[k]).length; }); };
+  var tszs = {};
+  var splitSz = function (w) { return tszs[w] != null ? tszs[w] : hasSz(S[w]); };
+  function szc() {
+    var a = ((D && D.tune && D.tune.sizes) || []).map(function (n) { return n + "mm"; });
+    ["tf", "ts"].forEach(function (w) {
+      var o = S[w]; if (!o) return;
+      Object.keys(o.sz).forEach(function (k) { Object.keys(o.sz[k]).forEach(function (n) { if (/^\d*\.?\d+mm$/.test(n) && a.indexOf(n) < 0) a.push(n); }); });
+    });
+    return a.sort(function (x, y) { return parseFloat(x) - parseFloat(y); });
   }
   var hasNz = function (o) { return Object.keys(o.nz).some(function (k) { return Object.keys(o.nz[k]).length; }) || Object.keys(o.byn).some(function (p) { return Object.keys(o.byn[p]).length; }); };
   var tspl = {};
@@ -9568,6 +9625,10 @@ EDITOR_JS = r"""
         Object.keys(an).concat(Object.keys(bn).filter(function (n) { return !(n in an); })).forEach(function (n) {
           if (!same(an[n], bn[n])) d.push({ k: "t:" + w + ":nz:" + t.k + "|" + n, l: t.l + " (" + n + ")" + tl, o: fmt("", bn[n]), n: fmt("", an[n]), fil: w === "tf" });
         });
+        var as = a.sz[t.k] || {}, bs = b.sz[t.k] || {};
+        Object.keys(as).concat(Object.keys(bs).filter(function (n) { return !(n in as); })).forEach(function (n) {
+          if (!same(as[n], bs[n])) d.push({ k: "t:" + w + ":sz:" + t.k + "|" + n, l: t.l + " (" + n + " Nozzle)" + tl, o: fmt("", bs[n]), n: fmt("", as[n]), fil: w === "tf" });
+        });
         if (t.k !== "pa") return;
         var ps = Object.keys(a.by).concat(Object.keys(b.by).filter(function (p) { return !(p in a.by); }));
         ps.forEach(function (p) { if (!same(a.by[p], b.by[p])) d.push({ k: "t:" + w + ":by:" + p, l: "Pressure Advance on " + p + tl, o: fmt("", b.by[p]), n: fmt("", a.by[p]), fil: w === "tf" }); });
@@ -9592,6 +9653,7 @@ EDITOR_JS = r"""
       var nb = Object.keys(o.by).length;
       if (nb) a.push(plural(nb, "Printer PA"));
       if (hasNz(o)) a.push("By Nozzle");
+      if (hasSz(o)) a.push("By Nozzle Size");
       return a.length ? a.slice(0, 2).join(" · ") + (a.length > 2 ? " +" + (a.length - 2) : "") : "Not Set";
     }
     if (id === "rev") return mode === "edit" ? (diffs().length ? diffs().length + " to Save" : "No Changes") : "Check and Add";
@@ -9717,6 +9779,7 @@ EDITOR_JS = r"""
     if (k.indexOf("by:") === 0) return o.by[k.slice(3)];
     var i = k.indexOf("|");
     if (k.indexOf("nz:") === 0) return (o.nz[k.slice(3, i)] || {})[k.slice(i + 1)];
+    if (k.indexOf("sz:") === 0) return (o.sz[k.slice(3, i)] || {})[k.slice(i + 1)];
     if (k.indexOf("bn:") === 0) return (o.byn[k.slice(i + 1)] || {})[k.slice(3, i)];
     return o[k];
   }
@@ -9724,6 +9787,7 @@ EDITOR_JS = r"""
     var i = k.indexOf("|"), m;
     if (k.indexOf("by:") === 0) m = [o.by, k.slice(3)];
     else if (k.indexOf("nz:") === 0) m = [o.nz[k.slice(3, i)] = o.nz[k.slice(3, i)] || {}, k.slice(i + 1)];
+    else if (k.indexOf("sz:") === 0) m = [o.sz[k.slice(3, i)] = o.sz[k.slice(3, i)] || {}, k.slice(i + 1)];
     else if (k.indexOf("bn:") === 0) { var p = k.slice(i + 1); m = [o.byn[p] = o.byn[p] || {}, k.slice(3, i)]; }
     else { o[k] = v; return; }
     if (v === "") delete m[0][m[1]]; else m[0][m[1]] = v;
@@ -9772,7 +9836,7 @@ EDITOR_JS = r"""
           }).join("") + '</div>' +
           '<div class="note">The most specific value wins: printer and nozzle, then printer, then nozzle, then All. Empty boxes use the value to their left.</div>';
       }
-      h += '<div class="sep"></div><div class="tfo"><button class="sb" data-a="tune-orca">Save From OrcaSlicer</button><span>' + esc(tmsg || "Fills these in from the filament preset selected in OrcaSlicer, every nozzle type at once.") + '</span></div>';
+      h += szSec(w, sp, f) + '<div class="sep"></div><div class="tfo"><button class="sb" data-a="tune-orca">Save From OrcaSlicer</button><span>' + esc(tmsg || "Fills these in from the filament preset selected in OrcaSlicer, every nozzle type at once.") + '</span></div>';
       return h;
     }
     if (rest.length) h += '<div class="f3">' + rest.map(function (t) { return tinp(w, t.k, t.l, t.u, ph(t.k)); }).join("") + '</div>';
@@ -9781,8 +9845,21 @@ EDITOR_JS = r"""
         (D.tune.printers || []).map(function (p) { return tinp(w, "by:" + p, p, "", ph("by:" + p) !== "" ? ph("by:" + p) : "Same as All"); }).join("") + '</div>' +
         '<div class="note">A printer value is used on that printer instead of All Printers.</div>';
     }
-    h += '<div class="sep"></div><div class="tfo"><button class="sb" data-a="tune-orca">Save From OrcaSlicer</button><span>' + esc(tmsg || "Fills these in from the filament preset selected in OrcaSlicer, unsaved changes included.") + '</span></div>';
+    h += szSec(w, sp, f) + '<div class="sep"></div><div class="tfo"><button class="sb" data-a="tune-orca">Save From OrcaSlicer</button><span>' + esc(tmsg || "Fills these in from the filament preset selected in OrcaSlicer, unsaved changes included.") + '</span></div>';
     return h;
+  }
+  function szSec(w, sp, f) {
+    var szs = szc(), on = splitSz(w), ks = tks(), same0 = "Same as Above";
+    if (szs.length < 2) return "";
+    var h = '<div class="sep"></div><div class="nz-sw' + (on ? " on" : "") + '" data-a="sz-split" role="switch" aria-checked="' + (on ? "true" : "false") + '" tabindex="0"><span class="t"><i></i></span><span><b>Separate Values per Nozzle Size</b>' +
+      '<small>For when you swap nozzles. Spoolio makes one preset per nozzle size, and OrcaSlicer shows the one for the nozzle picked in its printer settings.</small></span></div>';
+    if (!on) return h;
+    return h + '<div class="nz" style="grid-template-columns:minmax(120px,1.2fr) repeat(' + szs.length + ',minmax(0,1fr))"><div></div>' +
+      szs.map(function (n) { return '<div class="hd">' + esc(n) + '</div>'; }).join("") +
+      ks.map(function (t) {
+        return '<div class="rl">' + esc(t.l) + (t.u ? '<small>' + esc(t.u) + '</small>' : "") + '</div>' +
+          szs.map(function (n) { return tcell(w, "sz:" + t.k + "|" + n, sp ? nv((f.sz[t.k] || {})[n], same0) : same0); }).join("");
+      }).join("") + '</div><div class="note">A nozzle size value wins over the values above, on every printer with that nozzle size. Empty boxes use the values above.</div>';
   }
   function pRev() {
     var h = '<div class="pv">' + card() + '</div>';
@@ -9925,6 +10002,8 @@ EDITOR_JS = r"""
       tks().forEach(function (t) {
         if (!same(S.tf.nz[t.k], S.tf0.nz[t.k])) tput(msg, "tf", "nz:" + t.k + "|");
         if (perSp() && Object.keys(S.ts.nz[t.k] || {}).length) tput(msg, "ts", "nz:" + t.k + "|");
+        if (!same(S.tf.sz[t.k], S.tf0.sz[t.k])) tput(msg, "tf", "sz:" + t.k + "|");
+        if (perSp() && Object.keys(S.ts.sz[t.k] || {}).length) tput(msg, "ts", "sz:" + t.k + "|");
       });
       if (!same(S.tf.by, S.tf0.by)) tput(msg, "tf", "by:");
       if (!same(S.tf.byn, S.tf0.byn)) tput(msg, "tf", "bn:");
@@ -9940,6 +10019,7 @@ EDITOR_JS = r"""
     if (k.indexOf("by:") === 0) o.pressure_advance_printers = S[w].by;
     else if (k.indexOf("bn:") === 0) o.pressure_advance_printers_nozzles = S[w].byn;
     else if (k.indexOf("nz:") === 0) { var kk = k.slice(3, k.indexOf("|")); o[TX[kk] + "_nozzles"] = S[w].nz[kk] || {}; }
+    else if (k.indexOf("sz:") === 0) { var ks = k.slice(3, k.indexOf("|")); o[TX[ks] + "_sizes"] = S[w].sz[ks] || {}; }
     else o[TX[k]] = S[w][k];
   }
   var fsI = null, fsP = {};
@@ -10042,6 +10122,11 @@ EDITOR_JS = r"""
       if (!on0) { Object.keys(o0.nz).forEach(function (k) { o0.nz[k] = {}; }); o0.byn = {}; }
       draw(); return;
     }
+    if (a === "sz-split") {
+      var w1 = tset(), o1 = S[w1], on1 = !splitSz(w1); tszs[w1] = on1;
+      if (!on1) Object.keys(o1.sz).forEach(function (k) { o1.sz[k] = {}; });
+      draw(); return;
+    }
     if (a === "tune-orca") { tmsg = "Reading OrcaSlicer…"; draw(); orca.postMessage({ type: "tune_orca" }); }
     if (a === "fs-save" || a === "fs-never") { orca.postMessage({ type: "fs_apply", pick: fsP, never: a === "fs-never" }); pc.hidden = true; pc.innerHTML = ""; pc.fs = null; if (a === "fs-save") toast("Saving to Spoolman…"); }
     if (a === "fs-later") { pc.hidden = true; pc.innerHTML = ""; pc.fs = null; }
@@ -10089,10 +10174,11 @@ EDITOR_JS = r"""
       if (!m.ok) tmsg = m.error || "Couldn't read OrcaSlicer.";
       else {
         var o = S[tset()], ps = D.tune.printers || [];
-        var nzm = m.nz || {}, cols = nzc();
+        var nzm = m.nz || {}, cols = nzc(), szk = m.size && splitSz(tset()) && szc().indexOf(m.size + "mm") >= 0 ? m.size + "mm" : "";
         tks().forEach(function (t) {
           var v = m.vals[t.k], mm = {};
           if (v == null) return;
+          if (szk) { (o.sz[t.k] = o.sz[t.k] || {})[szk] = v; return; }
           Object.keys(nzm[t.k] || {}).forEach(function (n) { if (cols.indexOf(n) >= 0) mm[n] = nzm[t.k][n]; });
           var byp = t.k === "pa" && m.printer && ps.indexOf(m.printer) >= 0;
           if (Object.keys(mm).length) {
@@ -10100,7 +10186,7 @@ EDITOR_JS = r"""
             if (byp) { o.byn[m.printer] = mm; delete o.by[m.printer]; } else { o.nz[t.k] = mm; o[t.k] = v; }
           } else if (byp) { o.by[m.printer] = v; delete o.byn[m.printer]; } else { o[t.k] = v; o.nz[t.k] = {}; }
         });
-        tmsg = "Filled in from " + m.preset + (m.printer ? " on " + m.printer : "") + ". Check them, then save.";
+        tmsg = "Filled in from " + m.preset + (m.printer ? " on " + m.printer : "") + (szk ? ", into the " + szk + " column" : "") + ". Check them, then save.";
       }
       if (steps()[step] && steps()[step][0] === "tune") draw();
     } else if (m.type === "tune_done") {

@@ -841,5 +841,10 @@
  "Updated {n} min ago.": "Updated {n} min ago.",
  "Last updated just now.": "Last updated just now.",
  "Last updated {n} min ago.": "Last updated {n} min ago.",
- "Try Again": "Try Again"
+ "Try Again": "Try Again",
+ "Separate Values per Nozzle Size": "Separate Values per Nozzle Size",
+ "For when you swap nozzles. Spoolio makes one preset per nozzle size, and OrcaSlicer shows the one for the nozzle picked in its printer settings.": "For when you swap nozzles. Spoolio makes one preset per nozzle size, and OrcaSlicer shows the one for the nozzle picked in its printer settings.",
+ "A nozzle size value wins over the values above, on every printer with that nozzle size. Empty boxes use the values above.": "A nozzle size value wins over the values above, on every printer with that nozzle size. Empty boxes use the values above.",
+ "Same as Above": "Same as Above",
+ "By Nozzle Size": "By Nozzle Size"
 }

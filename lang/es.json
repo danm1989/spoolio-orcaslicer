@@ -836,5 +836,10 @@
  "Updated {n} min ago.": "Actualizado hace {n} min.",
  "Last updated just now.": "Última actualización: ahora mismo.",
  "Last updated {n} min ago.": "Última actualización hace {n} min.",
- "Try Again": "Reintentar"
+ "Try Again": "Reintentar",
+ "Separate Values per Nozzle Size": "Valores separados por tamaño de boquilla",
+ "For when you swap nozzles. Spoolio makes one preset per nozzle size, and OrcaSlicer shows the one for the nozzle picked in its printer settings.": "Para cuando cambias de boquilla. Spoolio crea un perfil por tamaño de boquilla y OrcaSlicer muestra el de la boquilla elegida en los ajustes de la impresora.",
+ "A nozzle size value wins over the values above, on every printer with that nozzle size. Empty boxes use the values above.": "Un valor por tamaño de boquilla tiene prioridad sobre los valores de arriba, en cada impresora con ese tamaño de boquilla. Las casillas vacías usan los valores de arriba.",
+ "Same as Above": "Igual que arriba",
+ "By Nozzle Size": "Por tamaño de boquilla"
 }

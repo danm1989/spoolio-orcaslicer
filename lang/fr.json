@@ -836,5 +836,10 @@
  "Updated {n} min ago.": "Mis à jour il y a {n} min.",
  "Last updated just now.": "Dernière mise à jour à l'instant.",
  "Last updated {n} min ago.": "Dernière mise à jour il y a {n} min.",
- "Try Again": "Réessayer"
+ "Try Again": "Réessayer",
+ "Separate Values per Nozzle Size": "Valeurs séparées par taille de buse",
+ "For when you swap nozzles. Spoolio makes one preset per nozzle size, and OrcaSlicer shows the one for the nozzle picked in its printer settings.": "Pour quand vous changez de buse. Spoolio crée un préréglage par taille de buse, et OrcaSlicer affiche celui de la buse choisie dans les réglages de l'imprimante.",
+ "A nozzle size value wins over the values above, on every printer with that nozzle size. Empty boxes use the values above.": "Une valeur de taille de buse prime sur les valeurs ci-dessus, sur chaque imprimante avec cette taille de buse. Les cases vides reprennent les valeurs ci-dessus.",
+ "Same as Above": "Comme ci-dessus",
+ "By Nozzle Size": "Par taille de buse"
 }

@@ -836,5 +836,10 @@
  "Updated {n} min ago.": "Vor {n} Min. aktualisiert.",
  "Last updated just now.": "Zuletzt gerade eben aktualisiert.",
  "Last updated {n} min ago.": "Zuletzt vor {n} Min. aktualisiert.",
- "Try Again": "Erneut versuchen"
+ "Try Again": "Erneut versuchen",
+ "Separate Values per Nozzle Size": "Eigene Werte je Düsengröße",
+ "For when you swap nozzles. Spoolio makes one preset per nozzle size, and OrcaSlicer shows the one for the nozzle picked in its printer settings.": "Für den Düsenwechsel. Spoolio legt ein Profil je Düsengröße an, und OrcaSlicer zeigt das für die in den Druckereinstellungen gewählte Düse.",
+ "A nozzle size value wins over the values above, on every printer with that nozzle size. Empty boxes use the values above.": "Ein Wert für eine Düsengröße gilt vor den Werten oben, auf jedem Drucker mit dieser Düsengröße. Leere Felder nehmen die Werte oben.",
+ "Same as Above": "Wie oben",
+ "By Nozzle Size": "Je Düsengröße"
 }
