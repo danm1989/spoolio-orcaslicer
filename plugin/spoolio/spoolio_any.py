@@ -10546,6 +10546,11 @@ LOOK_CSS = """
   html.sw-spool #view-main .spool-swatch:not(.ams-dash)::after, html.sw-spool #pc .spool-swatch::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle, var(--sp-card) 0 19%, rgba(0,0,0,.4) 20% 25%, rgba(255,255,255,.12) 26% 30%, transparent 31% 60%, rgba(0,0,0,.16) 61% 64%, transparent 65%); }
   html.sw-square #view-main .spool-swatch, html.sw-square #pc .spool-swatch, .tp-sw.square { border-radius: 22% !important; }
   html.sw-pill #view-main .spool-swatch, html.sw-pill #pc .spool-swatch, .tp-sw.pill { width: 10px !important; border-radius: 5px !important; margin: 0 13px; }
+  html.sw-spool .ws-swatch, html.sw-spool #view-settings .spool-swatch { position: relative; }
+  html.sw-spool .ws-swatch::after, html.sw-spool #view-settings .spool-swatch::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle, var(--sp-card) 0 19%, rgba(0,0,0,.4) 20% 25%, rgba(255,255,255,.12) 26% 30%, transparent 31% 60%, rgba(0,0,0,.16) 61% 64%, transparent 65%); }
+  html.sw-square .ws-swatch, html.sw-square #view-settings .spool-swatch { border-radius: 22% !important; }
+  html.sw-pill .ws-swatch, html.sw-pill #view-settings .spool-swatch { width: 10px !important; border-radius: 5px !important; margin: 0 16px; }
+  html.sw-pill .lay-prev .ws-swatch { width: 8px !important; margin: 0 9px; }
   html.hd-tag #view-main #list .spool-tag, html.hd-rfid #view-main #list .spool-rfid, html.hd-cart #view-main #list .spool-cart { display: none !important; }
   .pg-r { animation: pg-r .34s cubic-bezier(.2, .7, .2, 1) backwards; }
   .pg-l { animation: pg-l .34s cubic-bezier(.2, .7, .2, 1) backwards; }
