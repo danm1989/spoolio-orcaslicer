@@ -1,3 +1,34 @@
+## [0.18.0] - 2026-12-17
+
+Settings and tuning values can now be different for each nozzle size, Edit Spool gets an OrcaSlicer Settings step, and Sync moves to the top bar. There are also three bug fixes, for searching the Spoolman Catalogue, an empty permission window in OrcaSlicer, and base presets for copied printer profiles, plus two small touches to the Settings and Appearance pages and the source button.
+
+### Added
+- Sync All Settings can now save a value for one nozzle size ([#19](https://github.com/danm1989/spoolio-orcaslicer/issues/19) (@PatrickGlatz)). The save popup has a third choice, "<printer> 0.6mm Only", and `orca_settings` accepts scopes like "0.6mm" or "Ender 0.6mm" next to "*" and printer names. When a filament has values for a size, Spoolio makes one preset per nozzle size, such as "PLA Basic (0.6 nozzle)", and each one only shows for printer profiles with that nozzle.
+
+- Advanced Tuning values can be set per nozzle size too. In Edit Spool > Tuning, turn on Separate Values per Nozzle Size to give flow ratio, pressure advance, max volumetric speed and retraction their own value for each size. An empty size shows the value it falls back to in grey. Save From OrcaSlicer fills in the column for the selected printer's nozzle, and the prompt after a slice saves to the size the value came from.
+
+- New OrcaSlicer Settings step in Edit Spool, after Tuning. It lists what Sync All Settings has saved for that filament or spool, grouped by printer and nozzle size, and lets you edit, add or remove settings. It shows when presets and Sync All Settings are on and your source is Spoolman.
+
+- After you slice, OrcaSlicer now shows a notification when Spoolio has changed settings or tuning values waiting to be saved, so you know to open the Spoolio tab.
+
+### Fixed
+- Fixed the search box in Add Spool > Spoolman Catalogue losing focus after every letter, so you had to click back into it to keep typing ([#17](https://github.com/danm1989/spoolio-orcaslicer/issues/17) (@Piazek)). The search now runs once you stop typing, and the box keeps your cursor while the results load.
+
+- Fixed an empty "Plugin permission request" window in OrcaSlicer 2.5 that had no options to choose and could crash OrcaSlicer ([#18](https://github.com/danm1989/spoolio-orcaslicer/issues/18) (@Piazek)). Spoolio now saves its files in a way OrcaSlicer recognises as its own data folder, so it no longer asks, and a follow-up "file in use" error that could stop filament usage being saved is gone too.
+
+- Fixed Spoolio presets showing six extruder types (Direct Drive and Bowden, each Standard, High Flow and Extra High Flow) when your OrcaSlicer printer is a saved copy of a system printer ([#20](https://github.com/danm1989/spoolio-orcaslicer/issues/20) (@PatrickGlatz)). Spoolio only matched base presets made for the original printer, so it fell back to OrcaSlicer's shared Generic presets. It now also checks the printer your copy came from, as OrcaSlicer does, so a copied Ender gets "Generic PLA @Creality". Choosing "Generic PLA" per material also picks the printer's own preset over the shared one.
+
+- Fixed the list in Base Presets > Choose Per Material stopping after 80 presets, so you couldn't scroll to the rest ([#20](https://github.com/danm1989/spoolio-orcaslicer/issues/20) (@PatrickGlatz)). It now lists every preset for that material.
+
+### Changed
+- The spool card previews in Settings and Appearance now use the Colour Swatch you picked (Circle, Spool, Square or Pill), the same as the Spools tab.
+
+- When your source is Spoolman, the source button's hover card now shows the Spoolman version next to its name, as Settings does after Test.
+
+- The Sync button has moved from the list bar to the top bar, next to the server button, so you can use it from the Spools, Printer and Stats tabs. The "Synced at" note now shows under the top bar.
+
+- Settings that Advanced Tuning controls are marked "Tuning Priority" in the Review Settings list and the OrcaSlicer Settings step, because Spoolio uses the Tuning value over the one Sync All Settings saved. The Advanced Tuning and Sync All Settings cards also have a short hint about this.
+
 ## [0.17.0] - 2026-12-15
 
 Spoolio has a redesigned navigation bar. Every page now sits in one row of easy to find tabs.
