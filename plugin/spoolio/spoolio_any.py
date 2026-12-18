@@ -3300,7 +3300,7 @@ def _bases(pb) -> list[dict]:
 
 
 # Workers read this copy, never OrcaSlicer's live presets, which its own thread moves.
-_snap: dict = {"ok": False, "groups": {}, "bases": [], "dir": None, "vals": {}, "want": set(), "nz": {}}
+_snap: dict = {"ok": False, "groups": {}, "bases": [], "dir": None, "vals": {}, "want": set(), "nz": {}, "par": {}}
 
 
 def _skeys() -> set:
@@ -3340,9 +3340,24 @@ def psnap() -> None:
                 except Exception:
                     have[k] = None
         groups = _groups(pb)
-        _snap.update(ok=True, groups=groups, bases=bases, dir=_pdir(pb), want=set(), nz=_pnz(pb, groups))
+        _snap.update(ok=True, groups=groups, bases=bases, dir=_pdir(pb), want=set(), nz=_pnz(pb, groups), par=_ppar(pb))
     except Exception:
         log.exception("Couldn't read OrcaSlicer's presets")
+
+
+def _ppar(pb) -> dict:
+    """User printer presets -> the system printer they inherit, which OrcaSlicer also matches compatible_printers against."""
+    out = {}
+    for p in _all(pb.printers):
+        if p.is_system or p.is_default:
+            continue
+        try:
+            par = _strs(p.config_value("inherits"))
+        except Exception:
+            par = []
+        if par:
+            out[p.name] = par[0]
+    return out
 
 
 def _nzn(v: object) -> str:
@@ -3397,19 +3412,22 @@ def _base(bases: list[dict], f: dict, names: list[str], pick: str = "", sfx: boo
     mat = _mtype(f.get("material"), {b["t"] for b in bases}, sfx)
     ven = str((f.get("vendor") or {}).get("name") or "").lower()
     words = [w for w in re.findall(r"[a-z+]{3,}", str(f.get("name") or "").lower()) if w != mat.lower()]
+    par = _snap.get("par") or {}
+    ns = set(names) | {par[n] for n in names if n in par}
     best, top = "", None
     for b in bases:
-        if b["t"] != mat or (b["cp"] and not b["cp"] & set(names)):
+        if b["t"] != mat or (b["cp"] and not b["cp"] & ns):
             continue
         if pick:
-            if b["n"].split("@")[0].strip() == pick:
-                return b["n"]
+            # The printer's own preset of that name before OrcaSlicer's shared one.
+            if b["n"].split("@")[0].strip() == pick and (not best or b["cp"]):
+                best = b["n"]
             continue
         s = (4 if b["cp"] else 0) + (3 if ven and b["v"] == ven else 0) + ("generic" in b["n"].lower())
         s += sum(w in b["n"].lower() for w in words)
         if top is None or (s, -len(b["n"])) > top:
             best, top = b["n"], (s, -len(b["n"]))
-    return best if best or not pick else _base(bases, f, names, sfx=sfx)
+    return best or (_base(bases, f, names, sfx=sfx) if pick else "")
 
 
 def _kg_cost(sp: dict, f: dict):
@@ -3753,7 +3771,7 @@ def presets_info(want: object = None) -> dict:
     if c["base"] == "pick" and mats:
         bases = _snap["bases"]
         for m in mats:
-            opts = sorted({b["n"].split("@")[0].strip() for b in bases if b["t"] == m})[:80]
+            opts = sorted({b["n"].split("@")[0].strip() for b in bases if b["t"] == m})
             out["materials"].append({"m": m, "opts": opts, "pick": c["bases"].get(m, "")})
     first = next((p for p in out["printers"] if p["on"] and p["group"]), None)
     if first and spools:
