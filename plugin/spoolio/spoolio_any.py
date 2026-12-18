@@ -5909,7 +5909,6 @@ MAIN_PAGE = """
   .spool-edit svg { width: 14px; height: 14px; }
   #add-spool { margin-left: auto; padding: 7px 14px; border-radius: 6px; font-size: 13px; font-weight: 700; }
   #sync-btn { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 112px; padding: 7px 14px; border-radius: 6px; font-size: 13px; font-weight: 700; }
-  #sync-btn ~ #add-spool { margin-left: 0; }
   #sync-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   #sync-btn.busy { opacity: .75; cursor: default; border-color: var(--orca-accent); }
   #sync-btn.busy svg { animation: sy-spin .9s linear infinite; }
@@ -6264,14 +6263,13 @@ MAIN_PAGE = """
     <button data-tab="appearance" class="nav-set" title="Appearance"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7.5" r="1"/><circle cx="14.5" cy="7.5" r="1"/></svg><span class="lb">Appearance</span></button>
     <button data-tab="settings" class="nav-set" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span class="lb">Settings</span></button>
   </div>
+  <div id="sync-note" class="sync-note" hidden><svg viewBox="0 0 24 24"></svg><span></span><button type="button" title="Hide">×</button></div>
   <div id="page-spools">
   <div class="listbar">
     <div id="status">Loading...</div>
-    <button id="sync-btn" title="Get the latest spools, reload your presets and resend failed bookings"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/></svg><span>Sync</span></button>
     <button id="add-spool" title="Add a Spool to Spoolman" hidden>+ Add Spool</button>
     <button id="filters-toggle" aria-expanded="false">Filters &#9662;</button>
   </div>
-  <div id="sync-note" class="sync-note" hidden><svg viewBox="0 0 24 24"></svg><span></span><button type="button" title="Hide">×</button></div>
   <div id="filters-panel" hidden>
   <div class="filters">
     <input id="search" type="text" placeholder="Filter by name...">
@@ -8986,6 +8984,12 @@ TAB_HEADER_CSS = """
     position: relative; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; box-sizing: border-box;
     line-height: 0; border-radius: 8px; color: var(--orca-fg) !important; background: transparent !important; border: 1px solid var(--orca-border) !important;
   }
+  #app-header #sync-btn, #app-header #sync-btn:hover, #app-header #sync-btn:focus { margin: 0; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 12px 0 10px; gap: 6px;
+    border-radius: 8px; font-size: 12.5px; font-weight: 700; color: var(--orca-fg) !important; background: transparent !important; border: 1px solid var(--orca-border) !important; }
+  #app-header #sync-btn:hover { border-color: var(--orca-accent) !important; }
+  #app-header #sync-btn { display: inline-flex !important; align-items: center; flex-direction: row; white-space: nowrap; width: auto; line-height: 1; }
+  #app-header #sync-btn svg { width: 14px !important; height: 14px !important; flex-shrink: 0; fill: none !important; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  #app-header #sync-btn.busy { border-color: var(--orca-accent) !important; }
   #app-header .icon-b.open { border-color: var(--orca-accent) !important; background: color-mix(in srgb, var(--orca-accent) 12%, transparent) !important; }
   #app-header .icon-b svg, #app-header #feedback svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   #nav-src .sd { position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: #3fb950; box-shadow: 0 0 0 2px var(--orca-bg); }
@@ -9279,6 +9283,7 @@ TAB_BRIDGE = """
     document.getElementById("view-main").classList.toggle("view-hidden", settings);
     document.getElementById("view-settings").classList.toggle("view-hidden", !settings);
     document.getElementById("actions-main").classList.toggle("view-hidden", settings);
+    document.getElementById("sync-wrap").classList.toggle("view-hidden", settings);
     if (!settings && window.navMain) navMain();
     document.getElementById("actions-settings").classList.toggle("view-hidden", !settings);
     if (!settings) return;
@@ -11452,6 +11457,7 @@ def tab_html(initial_view: str, c: dict) -> str:
   <span id="tabs-set" class="{_hidden(on_main)}">{set_tabs}</span>
   <div class="header-actions">
     <div id="nav-prog" role="status" title="Print Progress" hidden></div>
+    <span id="sync-wrap" class="{_hidden(not on_main)}"><button id="sync-btn" title="Get the latest spools, reload your presets and resend failed bookings"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/></svg><span>Sync</span></button></span>
     <button id="nav-src" class="icon-b wait" aria-label="Spool source"><svg viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="7" rx="1.8"/><rect x="3.5" y="13" width="17" height="7" rx="1.8"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h5M11 16.5h5"/></svg><i class="sd"></i></button>
     <span id="actions-main" class="{_hidden(not on_main)}">{settings_button}</span>
     <span id="actions-settings" class="{_hidden(on_main)}">{feedback_button}</span>
