@@ -509,6 +509,7 @@ def ping(spoolman_url: str) -> dict:
         return {"ok": False, "error": err_text(exc)}
     version = data.get("version", "unknown")
     log.info("Connected to Spoolman %s at %s", version, spoolman_url)
+    _ver.update(url=clean_url(spoolman_url), v=str(version))
     return {"ok": True, "version": version}
 
 
@@ -2828,6 +2829,17 @@ def _sm_err(exc: Exception) -> str:
 CUR_SIGNS = {"GBP": "£", "EUR": "€", "USD": "$"}
 FIELD_TYPES = ("text", "integer", "integer_range", "float", "float_range", "datetime", "boolean", "choice")
 _ext_cache: dict = {"url": "", "time": 0.0, "items": []}
+_ver: dict = {"url": "", "v": ""}
+
+
+def sm_version() -> str:
+    url = cfg()["spoolman_url"]
+    if url and (_ver["url"] != url or not _ver["v"]):
+        try:
+            _ver.update(url=url, v=str((sm_req("GET", "info") or {}).get("version") or ""))
+        except Exception:
+            return ""
+    return _ver["v"] if _ver["url"] == url else ""
 
 
 NUM_RX = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?")
@@ -8987,6 +8999,7 @@ TAB_HEADER_CSS = """
     border-left: 1px solid var(--orca-border); border-top: 1px solid var(--orca-border); transform: rotate(45deg); }
   #nav-card .h { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; font-size: 13.5px; font-weight: 700; color: var(--orca-fg); }
   #nav-card .h i { width: 8px; height: 8px; border-radius: 50%; background: #3fb950; }
+  #nav-card .h .v { font-weight: 400; font-size: 12px; color: var(--orca-muted); }
   #nav-card .st { margin-left: auto; font-size: 12px; color: #3fb950; }
   #nav-card.bad .h i { background: #e5605c; }
   #nav-card.bad .st { color: #e5605c; }
@@ -9183,7 +9196,7 @@ TAB_BRIDGE = """
     navProgShow();
   };
   window.navSrc = function (d) {
-    navS = { ok: !!d.ok, name: d.src_name || navS && navS.name || "Spoolman", where: d.src_where !== undefined ? d.src_where : navS && navS.where || "",
+    navS = { ok: !!d.ok, name: d.src_name || navS && navS.name || "Spoolman", where: d.src_where !== undefined ? d.src_where : navS && navS.where || "", ver: d.src_ver !== undefined ? d.src_ver : navS && navS.ver || "",
       at: d.ok ? Date.now() : navS && navS.at || 0 };
     var b = document.getElementById("nav-src");
     b.classList.remove("wait");
@@ -9200,7 +9213,7 @@ TAB_BRIDGE = """
     clearTimeout(navT);
     if (!on || !navS) { c.hidden = true; b.classList.remove("open"); return; }
     c.className = navS.ok ? "" : "bad";
-    c.innerHTML = '<div class="h"><i></i>' + esc(navS.name) + '<span class="st">' + (navS.ok ? "Connected" : "Can't Reach It") + '</span></div>' +
+    c.innerHTML = '<div class="h"><i></i>' + esc(navS.name) + (navS.ver ? ' <span class="v">v' + esc(navS.ver) + '</span>' : "") + '<span class="st">' + (navS.ok ? "Connected" : "Can't Reach It") + '</span></div>' +
       (navS.where ? '<div class="u">' + esc(navS.where) + '</div>' : "") +
       (navS.ok ? '<div>Updated ' + navAgo() + '.</div>' :
         (navS.at ? '<div>Last updated ' + navAgo() + '.</div>' : "") +
@@ -11653,6 +11666,7 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
                            "weight_display": weight_mode(), "show_cart": cart_on(),
                            "spool_columns": spool_columns(), "can_edit": source() == "spoolman",
                            "src_name": source_name(), "src_where": src_where(),
+                           "src_ver": sm_version() if source() == "spoolman" and result.get("ok") else "",
                            **printer_state(), **result})
         return result
 
