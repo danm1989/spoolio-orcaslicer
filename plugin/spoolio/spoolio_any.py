@@ -341,7 +341,7 @@ THEMES = {
     "dark": {"accent": "#009688", "accentFg": "#ffffff", "bg": "#2b2b2e", "card": "#333336", "border": "#45454a",
              "fg": "#e8e8e8", "muted": "#9a9a9e", "radius": 14},
 }
-SHOW = ("tag", "mat", "hex", "dia", "loc", "rfid", "cart")
+SHOW = ("tag", "mat", "hex", "dia", "loc", "rfid", "cart", "hover")
 LOOK_PICKS = {"theme": ("dark", "light", "custom"), "density": ("comfy", "compact", "spacious"),
               "cols": ("1", "2", "auto"), "swatch": ("circle", "spool", "square", "pill"),
               "units": ("g", "kg"), "wfmt": ("both", "w", "pct")}
@@ -2869,7 +2869,16 @@ def _fil(f: dict) -> dict:
     return {"id": f.get("id"), "v": (f.get("vendor") or {}).get("name") or "", "n": f.get("name") or "",
             "m": f.get("material") or "", "c": _first_hex(f), "w": f.get("weight"), "sw": f.get("spool_weight"),
             "d": f.get("density"), "dia": f.get("diameter"), "e": f.get("settings_extruder_temp"),
-            "b": f.get("settings_bed_temp"), "t": _tvals(f.get("extra")), "os": _os(f.get("extra"))}
+            "b": f.get("settings_bed_temp"), "t": _tvals(f.get("extra")), "os": _os(f.get("extra")),
+            "dd": _dry_days(f.get("extra"))}
+
+
+def _dry_days(ex: object) -> int | str:
+    try:
+        n = int(json.loads((ex or {}).get(DRY_EVERY) or '""'))
+    except (TypeError, ValueError, AttributeError):
+        return ""
+    return n if n > 0 else ""
 
 
 def _ext(f: dict) -> dict:
@@ -2891,7 +2900,7 @@ def editor_data() -> dict:
     out = []
     for f in sorted(fields, key=lambda x: (x.get("order") or 0, x.get("name") or "")):
         if isinstance(f, dict) and f.get("key") and f.get("field_type") in FIELD_TYPES \
-                and f["key"] not in TUNE_KEYS | NZ_KEYS | SZ_KEYS | {OS_KEY} and f["key"] not in TUNE_OLD.values() and f["key"] not in (PA_BY, PA_BYN):
+                and f["key"] not in TUNE_KEYS | NZ_KEYS | SZ_KEYS | {OS_KEY, DRY_AT} and f["key"] not in TUNE_OLD.values() and f["key"] not in (PA_BY, PA_BYN):
             out.append({"key": f["key"], "name": f.get("name") or f["key"], "type": f["field_type"],
                         "unit": f.get("unit") or "", "choices": f.get("choices") or [],
                         "multi": bool(f.get("multi_choice"))})
@@ -2991,9 +3000,15 @@ def spool_save(d: dict) -> dict:
     fil = d.get("fil") if isinstance(d.get("fil"), dict) else {}
     sp = d.get("spool") if isinstance(d.get("spool"), dict) else {}
     extra = d.get("extra") if isinstance(d.get("extra"), dict) else {}
+    dry = d.get("dry") if isinstance(d.get("dry"), dict) else {}
+    if "at" in dry:
+        at = str(dry["at"] or "")[:10]
+        extra[DRY_AT] = at + "T12:00:00" if re.fullmatch(r"\d{4}-\d{2}-\d{2}", at) else ""
     try:
         if extra.get("tag"):
             _fields("spool", {"tag": ("tag", "text")})
+        if extra.get(DRY_AT):
+            _fields("spool", {DRY_AT: ("Last Dried", "datetime")})
         if fid <= 0:
             body = {k: v for k, v in _fil_body(fil).items() if v is not None}
             body.setdefault("density", 1.24)
@@ -3021,6 +3036,14 @@ def spool_save(d: dict) -> dict:
             if extra:
                 body["extra"] = _extra_raw(extra, {})
             sid = sm_req("POST", "spool", body)["id"]
+        if "days" in dry and fid:
+            n = _num_or(dry["days"])
+            n = int(n) if n is not None and 0 < n < 10000 else ""
+            if n:
+                _fields("filament", {DRY_EVERY: ("Dry Every (Days)", "integer")})
+            raw = (sm_req("GET", f"filament/{fid}") or {}).get("extra") or {}
+            if n or DRY_EVERY in raw:
+                sm_patch(f"filament/{fid}", {"extra": _extra_raw({DRY_EVERY: n}, raw)})
     except Exception as exc:
         log.warning("Saving a spool to Spoolman failed: %s", exc)
         return {"ok": False, "error": _sm_err(exc)}
@@ -4003,6 +4026,7 @@ def _apply_orca_extras(d: dict, sp: dict, f: dict, per: str, bp: str, own: set =
 
 
 OS_KEY = "orca_settings"
+DRY_AT, DRY_EVERY = "last_dried", "dry_days"
 FS_SKIP = {"compatible_prints", "compatible_prints_condition", "filament_extruder_variant", "filament_self_index",
            "filament_ids", "filament_id", "setting_id", "base_id", "filament_settings_id", "inherits"}
 FS_NAMES = {"nozzle_temperature": "Nozzle Temperature", "nozzle_temperature_initial_layer": "First Layer Nozzle Temperature",
@@ -5043,6 +5067,60 @@ def spoolman_currency(url: str) -> str:
     return code
 
 
+def spool_stats() -> dict:
+    """Per spool, from the print history: counts, recent use, waste split, last print mix and spools used alongside."""
+    with _usage_lock:
+        hist = hist_load()
+    out: dict = {}
+    now = time.time()
+    for e in sorted(hist, key=lambda x: x.get("time") or 0):
+        rows = [r for r in e.get("rows") or [] if r.get("spool") is not None and isinstance(r.get("grams"), (int, float))]
+        t = e.get("time") or 0
+        cal = bool(e.get("cal")) or is_cal(e.get("name") or "")
+        for r in rows:
+            o = out.setdefault(str(r["spool"]), {"n": 0, "ok": 0, "w7": 0, "g": 0.0, "r30": 0.0, "pr": {}, "last": None,
+                                                 "pts": [], "wst": [0.0, 0.0, 0.0, 0.0], "mix": [], "co": {}})
+            g = r["grams"]
+            o["n"] += 1
+            o["ok"] += e.get("result") == "finished"
+            o["g"] += g
+            if t >= now - 7 * 86400:
+                o["w7"] += 1
+            if t >= now - 30 * 86400:
+                o["r30"] += g
+            if t >= now - 60 * 86400:
+                o["pts"].append([int(t), round(g, 1)])
+            if cal:
+                o["wst"][3] += g
+            elif "ws" in r:
+                o["wst"][1] += g * r["ws"]
+                o["wst"][2] += g * r["wp"]
+                o["wst"][0] += g * (1 - r["ws"] - r["wp"])
+            if e.get("printer"):
+                o["pr"][e["printer"]] = o["pr"].get(e["printer"], 0) + 1
+            for x in rows:
+                if x["spool"] != r["spool"]:
+                    k = str(x["spool"])
+                    o["co"][k] = [o["co"].get(k, [0])[0] + 1, x.get("colour") or ""]
+            o["last"] = {"t": t, "name": e.get("name") or "", "printer": e.get("printer") or "",
+                         "res": e.get("result") or "", "pct": e.get("pct"), "g": round(g, 1)}
+            o["mix"] = [{"sp": x["spool"], "c": x.get("colour") or "", "g": round(x["grams"], 1), "l": x.get("label") or ""}
+                        for x in rows]
+    for o in out.values():
+        o["g"], o["r30"] = round(o["g"], 1), round(o["r30"], 1)
+        o["wst"] = [round(v, 1) for v in o["wst"]]
+        o["co"] = [[k, v[1]] for k, v in sorted(o["co"].items(), key=lambda kv: -kv[1][0])[:3]]
+        o["pts"] = o["pts"][-120:]
+    return out
+
+
+def cur_sign() -> str:
+    st = stats_settings()
+    url = cfg()["spoolman_url"]
+    code = (spoolman_currency(url) if url else "EUR") if st["cur"] == "spoolman" else st["cur"].upper()
+    return CUR_SIGNS.get(code, code + " ")
+
+
 def _hkey(r: dict) -> object:
     return r["spool"] if r.get("spool") is not None else "?" + (r.get("label") or r.get("material") or "")
 
@@ -6020,6 +6098,57 @@ MAIN_PAGE = """
   .group.collapsed .group-items { display: none; }
   #list.cols-2, #list.cols-2 .group-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px; align-items: stretch; }
   #list.cols-2 .spool-card { height: calc(100% - 10px); box-sizing: border-box; }
+  #shc { position: fixed; z-index: 1000; width: 380px; box-sizing: border-box; border-radius: 14px; overflow: hidden; pointer-events: none;
+    background: color-mix(in srgb, var(--orca-fg) 7%, var(--orca-bg) 93%); border: 1px solid color-mix(in srgb, var(--orca-fg) 11%, transparent);
+    box-shadow: 0 24px 60px -12px rgba(0,0,0,.6), 0 0 0 1px rgba(0,0,0,.25); color: var(--orca-fg); font-size: 12px; line-height: 1.4;
+    opacity: 0; transform: translateY(4px); transition: opacity .16s ease, transform .16s ease; }
+  #shc.on { opacity: 1; transform: none; }
+  #shc .m { color: color-mix(in srgb, var(--orca-fg) 55%, transparent); }
+  #shc .a { color: #e0a030; }
+  #shc .g { color: #4caf7a; }
+  #shc .sm { font-size: 11px; }
+  #shc .sb { display: flex; justify-content: space-between; gap: 8px; }
+  #shc .hd { display: flex; align-items: center; gap: 10px; padding: 13px 16px 11px; border-bottom: 1px solid color-mix(in srgb, var(--orca-fg) 8%, transparent); }
+  #shc .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--orca-fg) 18%, transparent); }
+  #shc .nm { font-weight: 650; font-size: 13.5px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #shc .pill { font-size: 10.5px; font-weight: 600; padding: 2px 9px; border-radius: 20px; white-space: nowrap; }
+  #shc .pill.g { background: rgba(76,175,122,.14); }
+  #shc .pill.a { background: rgba(224,160,48,.15); }
+  #shc .pill.m { background: color-mix(in srgb, var(--orca-fg) 8%, transparent); }
+  #shc .sec { padding: 11px 16px 0; }
+  #shc .k { font-size: 10.5px; font-weight: 600; letter-spacing: .2px; color: color-mix(in srgb, var(--orca-fg) 55%, transparent); display: flex; justify-content: space-between; gap: 8px; }
+  #shc .k b { font-weight: 600; color: var(--orca-fg); }
+  #shc svg { display: block; }
+  #shc .two { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; }
+  #shc .two > div { min-width: 0; }
+  #shc .cl { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  #shc .dn { display: flex; gap: 10px; align-items: center; margin-top: 4px; }
+  #shc .lg { display: grid; gap: 3px; flex: 1; min-width: 0; }
+  #shc .lg div { display: flex; align-items: center; gap: 6px; font-size: 11px; white-space: nowrap; }
+  #shc .lg i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+  #shc .lg span:last-child { margin-left: auto; color: color-mix(in srgb, var(--orca-fg) 55%, transparent); }
+  #shc .pn { margin-top: 6px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #shc .bar { height: 7px; border-radius: 4px; background: color-mix(in srgb, var(--orca-fg) 10%, transparent); overflow: hidden; margin: 6px 0 3px; position: relative; }
+  #shc .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+  #shc .stack { display: flex; height: 9px; border-radius: 5px; overflow: hidden; margin: 7px 0 5px; gap: 2px; }
+  #shc .stack i { display: block; min-width: 3px; }
+  #shc .tl { position: relative; margin: 6px 0 0; padding-left: 15px; }
+  #shc .tl:before { content: ""; position: absolute; left: 3px; top: 7px; bottom: 7px; width: 1px; background: color-mix(in srgb, var(--orca-fg) 14%, transparent); }
+  #shc .ev { position: relative; padding: 3px 0; display: flex; gap: 8px; min-width: 0; }
+  #shc .ev:before { content: ""; position: absolute; left: -15px; top: 8px; width: 7px; height: 7px; border-radius: 50%; box-sizing: border-box; background: color-mix(in srgb, var(--orca-fg) 35%, transparent); }
+  #shc .ev.n:before { background: var(--orca-accent); }
+  #shc .ev.f:before { background: color-mix(in srgb, var(--orca-fg) 7%, var(--orca-bg) 93%); border: 1.5px solid var(--orca-accent); }
+  #shc .ev b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; flex: none; }
+  #shc .ev .d { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #shc .ev .r { margin-left: auto; white-space: nowrap; flex: none; }
+  #shc .ft { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 12px; border-top: 1px solid color-mix(in srgb, var(--orca-fg) 8%, transparent); }
+  #shc .ft > div { padding: 9px 0 11px 16px; min-width: 0; }
+  #shc .ft > div + div { border-left: 1px solid color-mix(in srgb, var(--orca-fg) 8%, transparent); padding-left: 12px; }
+  #shc .ft b { display: block; font-size: 13.5px; font-weight: 600; margin-top: 1px; white-space: nowrap; }
+  #shc .ft > div > span { font-size: 10.5px; }
+  #shc .sw { display: flex; gap: 4px; margin-top: 5px; }
+  #shc .sw i { width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--orca-fg) 18%, transparent); }
+  html.rm #shc, html.rm #shc.on { transition: none; transform: none; }
   #list.cols-2 > .group, #list.cols-2 > .empty { grid-column: 1 / -1; }
   #list.cols-2 .group.collapsed .group-items { display: none; }
   @media (max-width: 640px) { #list.cols-2, #list.cols-2 .group-items { grid-template-columns: minmax(0, 1fr); } }
@@ -6366,7 +6495,7 @@ MAIN_PAGE = """
     let cart = false;
     let canEdit = false;
     let units = "g";
-    let show = { mat: true, hex: true, dia: true, loc: false };
+    let show = { mat: true, hex: true, dia: true, loc: false, hover: true };
     let colsMode = "1";
     function setCols() {
       if (window.__spoolioAp) listEl.classList.toggle("cols-2", colsMode === "2" || (colsMode === "auto" && window.innerWidth >= 900));
@@ -7887,7 +8016,7 @@ MAIN_PAGE = """
             '</svg></div>'
         : '';
       return (
-        '<div class="spool-card' + (isWarn ? ' spool-warn' : '') + '" title="' + tip.replace(/"/g, "&quot;") + '">' +
+        '<div class="spool-card' + (isWarn ? ' spool-warn' : '') + '" data-sid="' + s.id + '"' + (show.hover ? '' : ' title="' + tip.replace(/"/g, "&quot;") + '"') + '>' +
           warnBadge +
           tagHtml +
           '<div class="spool-body">' +
@@ -8049,6 +8178,7 @@ MAIN_PAGE = """
       if (payload.usage) setUsage(payload.usage);
       if (payload.progress) progress = payload.progress;
       if (payload.stats) stats = payload.stats;
+      sst = payload.sst || {}; sign = payload.sign || "";
       if (liveOn) pollLive();
       populateFilterOptions();
       buildPrinters();
@@ -8161,7 +8291,156 @@ MAIN_PAGE = """
       box.hidden = false;
     }
 
+    let sst = {}, sign = "";
+    const hc = document.createElement("div");
+    hc.id = "shc"; hc.hidden = true;
+    (document.getElementById("view-main") || document.body).appendChild(hc);
+    let hcT = null, hcFor = null;
+    const DAY = 86400000;
+    const hcDate = function (t) { return new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" }); };
+    function hcAgo(t) {
+      const d = Date.now() - t;
+      if (d < 3600000) return d < 120000 ? "Just now" : Math.round(d / 60000) + " min ago";
+      if (d < DAY) return Math.round(d / 3600000) + " h ago";
+      const n = Math.round(d / DAY);
+      return n <= 1 ? "Yesterday" : n + " days ago";
+    }
+    function hcIn(t) {
+      const n = Math.round((t - Date.now()) / DAY);
+      return n < 0 ? (n === -1 ? "1 day overdue" : -n + " days overdue") : n === 0 ? "Today" : n === 1 ? "Tomorrow" : "in " + n + " days";
+    }
+    const hcX = function (v) { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch (e) { return v; } };
+    const hcS = function (t) { return '<span>' + esc(t) + '</span>'; };
+    function hcDark(c) {
+      const m = /^#?([0-9a-f]{6})$/i.exec(String(c || ""));
+      if (!m) return false;
+      const n = parseInt(m[1], 16);
+      return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 < 0.2;
+    }
+    const hcC = function (c) { const v = String(c || "").replace(/^#/, ""); return /^[0-9a-f]{6}$/i.test(v) ? "#" + v : "#888"; };
+    const hcK = function (t, r) { return '<div class="k">' + hcS(t) + (r || "") + '</div>'; };
+    function hcBurn(st, left) {
+      const W = 348, H = 78, now = Date.now(), t0 = now - 60 * DAY;
+      const total = st.pts.reduce(function (a, p) { return a + p[1]; }, 0);
+      let v = left + total;
+      const pts = [[t0, v]];
+      st.pts.forEach(function (p) { v -= p[1]; pts.push([Math.max(t0, p[0] * 1000), v]); });
+      pts.push([now, left]);
+      const rate = st.r30 / 30, out = rate > 0 && left > 0 ? now + left / rate * DAY : 0;
+      const t1 = out ? Math.min(out, now + 60 * DAY) : now, end = out ? Math.max(0, left - rate * (t1 - now) / DAY) : left;
+      const max = Math.max(1, pts[0][1]);
+      const x = function (t) { return (4 + (t - t0) / (t1 - t0) * (W - 8)).toFixed(1); }, y = function (g) { return (6 + (1 - g / max) * (H - 18)).toFixed(1); };
+      const line = pts.map(function (p, i) { return (i ? "L" : "M") + x(p[0]) + " " + y(p[1]); }).join(" ");
+      const tx = function (px, a, t) { return '<text x="' + px + '" y="' + (H - 1) + '" font-size="9.5" fill="currentColor" opacity=".5" text-anchor="' + a + '">' + esc(t) + '</text>'; };
+      return '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '"><defs><linearGradient id="shcg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--orca-accent)" stop-opacity=".28"/><stop offset="1" stop-color="var(--orca-accent)" stop-opacity="0"/></linearGradient></defs>' +
+        '<line x1="4" x2="' + (W - 4) + '" y1="' + (H - 12) + '" y2="' + (H - 12) + '" stroke="currentColor" stroke-opacity=".12"/>' +
+        '<path d="' + line + ' L ' + x(now) + ' ' + (H - 12) + ' L ' + x(t0) + ' ' + (H - 12) + ' Z" fill="url(#shcg)"/>' +
+        '<path d="' + line + '" fill="none" stroke="var(--orca-accent)" stroke-width="2" stroke-linejoin="round"/>' +
+        (out ? '<path d="M ' + x(now) + ' ' + y(left) + ' L ' + x(t1) + ' ' + y(end) + '" stroke="var(--orca-accent)" stroke-width="1.5" stroke-dasharray="3 4" opacity=".7"/>' +
+          '<circle cx="' + x(t1) + '" cy="' + y(end) + '" r="3" fill="none" stroke="var(--orca-accent)" stroke-width="1.5"/>' : "") +
+        '<circle cx="' + x(now) + '" cy="' + y(left) + '" r="3.5" fill="var(--orca-accent)"/>' +
+        tx(4, "start", hcDate(t0)) + (x(now) < W - 40 ? tx(x(now), "middle", "Today") : tx(W - 4, "end", "Today")) + (out && x(t1) - x(now) > 60 ? tx(W - 4, "end", hcDate(t1)) : "") + '</svg>';
+    }
+    function hcDonut(parts) {
+      const R = 30, C = 2 * Math.PI * R, sum = parts.reduce(function (a, p) { return a + p[1]; }, 0);
+      let off = 0;
+      const segs = parts.map(function (p) {
+        const l = p[1] / sum * C, s = '<circle r="' + R + '" cx="40" cy="40" fill="none" stroke="' + p[2] + '" stroke-width="10" stroke-dasharray="' + Math.max(0.5, l - 1.5).toFixed(1) + ' ' + C.toFixed(1) + '" stroke-dashoffset="' + (-off).toFixed(1) + '" transform="rotate(-90 40 40)"/>';
+        off += l; return s;
+      }).join("");
+      return '<svg width="80" height="80" viewBox="0 0 80 80">' + segs + '<text x="40" y="40" text-anchor="middle" font-size="13" font-weight="650" fill="currentColor">' + Math.round(parts[0][1] / sum * 100) + '%</text>' +
+        '<text x="40" y="52" text-anchor="middle" font-size="8.5" fill="currentColor" opacity=".55">model</text></svg>';
+    }
+    function hcHtml(s) {
+      const f = s.filament || {}, st = sst[String(s.id)] || null, main = swatchMain(f), now = Date.now();
+      const left = typeof s.remaining_weight === "number" ? Math.max(0, s.remaining_weight) : null;
+      const at = Date.parse(String(hcX((s.extra || {}).last_dried) || "").replace(" ", "T"));
+      const every = parseInt(hcX((f.extra || {}).dry_days), 10), mat = f.material || "";
+      const due = at && every > 0 ? at + every * DAY : 0, late = due && due < now;
+      const lu = st && st.last ? st.last.t * 1000 : Date.parse(s.last_used || "") || 0;
+      const rate = st && st.r30 > 0 ? st.r30 / 30 : 0;
+      const out = rate && left > 0 ? now + left / rate * DAY : 0;
+      const pill = late ? ["a", "Drying overdue"] : st && st.w7 ? ["g", st.w7 === 1 ? "Busy · 1 print this week" : "Busy · " + st.w7 + " prints this week"] : lu ? ["m", "No prints this week"] : ["m", "Not used yet"];
+      let h = '<div class="hd"><span class="dot" style="background:' + main + '"></span><span class="nm">' + esc(f.name || ("Spool #" + s.id)) + '</span><span class="pill ' + pill[0] + '">' + esc(pill[1]) + '</span></div>';
+      const dry = at || every > 0 ? '<div class="sec">' + hcK("Drying", every > 0 ? '<span class="m">' + hcS((mat ? mat + ", every " : "Every ") + every + " days") + '</span>' : "") +
+        (due ? '<div class="bar"><i style="width:' + Math.max(3, Math.min(100, (now - at) / (due - at) * 100)).toFixed(0) + '%;background:' + (late ? "#e0a030" : "#4caf7a") + '"></i></div>' +
+          '<div class="m sm sb">' + hcS("Dried " + hcDate(at)) + (late ? '<span class="a">' + hcS(hcIn(due)) + '</span>' : '<span>' + hcS("Due") + ' ' + hcS(hcIn(due)) + '</span>') + '</div>'
+          : '<div class="m sm" style="margin-top:5px">' + (at ? hcS("Dried " + hcDate(at)) + ' · ' + hcS("Set Dry Every on the filament to see when it's due again.") : hcS("Not dried yet")) + '</div>') + '</div>' : "";
+      if (late) h += dry;
+      if (st && st.pts.length && left !== null) {
+        h += '<div class="sec">' + hcK("Remaining Over Time", out ? '<b>' + hcS("Empty around " + hcDate(out)) + '</b>' : "") + hcBurn(st, left) +
+          '<div class="m sm" style="margin-top:3px">' + hcS(rate ? "About " + formatWeight(rate * 7) + " a week over the last 30 days" : "No use in the last 30 days") + '</div></div>';
+      } else {
+        h += '<div class="sec">' + hcK("Remaining Over Time") + '<div class="m" style="font-size:11.5px;padding:6px 0 2px">' +
+          hcS(st ? "No prints in the last 60 days." : "Spoolio hasn't booked a print to this spool yet. The trend and Where It Went fill in after the first one.") + '</div></div>';
+      }
+      const cols = [];
+      const w = st ? st.wst : [0, 0, 0, 0];
+      if (w.some(function (v) { return v > 0; })) {
+        const parts = [["Model", w[0], "#2bb59a"], ["Support", w[1], "#e0a030"], ["Purge", w[2], "#d9534f"], ["Calibration", w[3], "#7a8cff"]].filter(function (p, i) { return !i || p[1] > 0; });
+        cols.push('<div>' + hcK("Where It Went") + '<div class="dn">' + hcDonut(parts) + '<div class="lg">' + parts.map(function (p) {
+          return '<div><i style="background:' + p[2] + '"></i>' + hcS(p[0]) + '<span>' + esc(formatWeight(p[1])) + '</span></div>';
+        }).join("") + '</div></div></div>');
+      }
+      if (st && st.mix.length && st.last) {
+        const tot = st.mix.reduce(function (a, r) { return a + r.g; }, 0) || 1, me = st.mix.filter(function (r) { return String(r.sp) === String(s.id); }).reduce(function (a, r) { return a + r.g; }, 0);
+        const oth = st.mix.filter(function (r) { return String(r.sp) !== String(s.id); }).map(function (r) {
+          const o = allSpools.find(function (x) { return String(x.id) === String(r.sp); });
+          return o && o.filament && o.filament.name || r.l || "#" + r.sp;
+        }).filter(function (n, i, a) { return a.indexOf(n) === i; });
+        cols.push('<div>' + hcK("Last Print Mix") + '<div class="pn">' + esc(st.last.name || "Print") + '</div><div class="stack">' + st.mix.map(function (r) {
+          return '<i style="flex:' + Math.max(1, r.g) + ';background:' + hcC(r.c) + (hcDark(r.c) ? ';box-shadow:inset 0 0 0 1px #666' : "") + '"></i>';
+        }).join("") + '</div><div class="m sm cl">' + hcS("This spool:") + ' <b>' + Math.round(me / tot * 100) + '%</b>' + (oth.length ? ' · ' + hcS("with " + oth.join(", ")) : "") + '</div></div>');
+      }
+      if (cols.length) h += '<div class="sec"><div class="' + (cols.length > 1 ? "two" : "") + '">' + cols.join("") + '</div></div>';
+      if (!late) h += dry;
+      const ev = [];
+      if (st && st.last) {
+        const l = st.last, res = l.res === "cancelled" ? "Cancelled" + (typeof l.pct === "number" && l.pct < 100 ? " at " + l.pct + "%" : "") : l.res === "failed" ? "Failed" : "";
+        ev.push({ t: lu, h: '<b>' + esc(l.name || "Print") + '</b><span class="d m">' + [l.printer, formatWeight(l.g)].filter(Boolean).map(esc).join(" · ") + (res ? ' · <span class="a">' + hcS(res) + '</span>' : "") + '</span><span class="r m">' + hcS(hcAgo(lu)) + '</span>' });
+      } else if (lu) {
+        ev.push({ t: lu, h: '<b>' + hcS("Last used") + '</b><span class="d m">' + esc(hcDate(lu)) + '</span><span class="r m">' + hcS(hcAgo(lu)) + '</span>' });
+      }
+      if (at) ev.push({ t: at, h: '<b>' + hcS("Dried") + '</b><span class="d m">' + esc(hcDate(at)) + '</span><span class="r m">' + hcS(hcAgo(at)) + '</span>' });
+      ev.sort(function (a, b) { return b.t - a.t; });
+      let fut = "";
+      if (due && (!out || due <= out)) fut = '<div class="ev f"><b>' + hcS("Dry again") + '</b><span class="d m">' + esc(hcDate(due)) + '</span><span class="r' + (late ? " a" : "") + '">' + hcS(hcIn(due)) + '</span></div>';
+      else if (out) fut = '<div class="ev f"><b>' + hcS("Runs out") + '</b><span class="d m">' + esc(hcDate(out)) + '</span><span class="r">' + hcS(hcIn(out)) + '</span></div>';
+      if (ev.length || fut) h += '<div class="sec">' + hcK("Timeline") + '<div class="tl">' + ev.map(function (e, i) { return '<div class="ev' + (i ? "" : " n") + '">' + e.h + '</div>'; }).join("") + fut + '</div></div>';
+      const n = st ? st.n : 0, ft = [["Prints", String(n)], ["Success", n ? Math.round(st.ok / n * 100) + "%" : "-"], ["Avg Print", n ? formatWeight(st.g / n) : "-"]];
+      const idle = lu ? Math.floor((now - lu) / DAY) : -1;
+      const last = st && st.co.length ? '<div><span class="m">' + hcS("Often With") + '</span><div class="sw">' + st.co.map(function (c) {
+        const o = allSpools.find(function (x) { return String(x.id) === c[0]; });
+        return '<i style="background:' + (o ? swatchMain(o.filament || {}) : hcC(c[1])) + '"></i>';
+      }).join("") + '</div></div>' : '<div><span class="m">' + hcS("Idle For") + '</span><b>' + (idle < 0 ? "-" : hcS(idle < 1 ? "Today" : idle === 1 ? "1 day" : idle + " days")) + '</b></div>';
+      return h + '<div class="ft">' + ft.map(function (x) { return '<div><span class="m">' + hcS(x[0]) + '</span><b>' + esc(x[1]) + '</b></div>'; }).join("") + last + '</div>';
+    }
+    function hcHide() { clearTimeout(hcT); hcT = null; hcFor = null; hc.classList.remove("on"); hc.hidden = true; }
+    function hcShow(card) {
+      const s = allSpools.find(function (x) { return String(x.id) === card.dataset.sid; });
+      if (!s) return;
+      hc.innerHTML = hcHtml(s); hc.hidden = false;
+      const b = card.getBoundingClientRect(), w = hc.offsetWidth, h = hc.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
+      let x = b.left + b.width / 2 > vw / 2 ? b.right - w - 12 : b.left + 12, y = b.bottom + 8;
+      if (y + h > vh - 8) y = b.top - h - 8 >= 8 ? b.top - h - 8 : Math.max(8, vh - h - 8);
+      hc.style.left = Math.max(8, Math.min(x, vw - w - 8)) + "px"; hc.style.top = y + "px";
+      requestAnimationFrame(function () { hc.classList.add("on"); });
+    }
+    listEl.addEventListener("mouseover", function (e) {
+      if (!show.hover) return;
+      const card = e.target.closest(".spool-card[data-sid]");
+      if (!card || card === hcFor) return;
+      hcHide(); hcFor = card;
+      hcT = setTimeout(function () { if (hcFor === card) hcShow(card); }, 2500);
+    });
+    listEl.addEventListener("mouseout", function (e) {
+      const card = e.target.closest(".spool-card[data-sid]");
+      if (card && !card.contains(e.relatedTarget)) hcHide();
+    });
+    window.addEventListener("scroll", hcHide, true);
+    window.addEventListener("blur", hcHide);
     listEl.addEventListener("click", function (e) {
+      hcHide();
       const btn = e.target.closest(".spool-cart");
       if (btn) {
         orca.postMessage({ type: "order", query: decodeURIComponent(btn.dataset.q) });
@@ -9399,6 +9678,10 @@ EDITOR_CSS = """
   #pc .nz .na { min-height: 34px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--orca-muted); font-size: 12px; border: 1px dashed var(--orca-border); border-radius: 8px; opacity: .7; }
   #pc .fl { display: block; margin: 0 0 5px; color: color-mix(in srgb, var(--orca-fg) 82%, var(--orca-bg)); font-size: 12.5px; }
   #pc .in { position: relative; display: flex; align-items: center; }
+  #pc .drow { display: flex; gap: 8px; align-items: center; }
+  #pc .drow .in { width: 190px; }
+  #pc .drow .sb { margin: 0; }
+  #pc .in input[type=date] { color-scheme: light dark; }
   #pc .in input, #pc .in select, #pc textarea { width: 100%; box-sizing: border-box; padding: 9px 11px; font-size: 13px; background: var(--orca-bg); color: var(--orca-fg); border: 1px solid var(--orca-border); border-radius: 6px; }
   #pc .in input:focus, #pc .in select:focus, #pc textarea:focus { outline: none; border-color: var(--orca-accent); }
   #pc .in .u { position: absolute; right: 11px; color: var(--orca-muted); font-size: 12px; pointer-events: none; }
@@ -9631,7 +9914,7 @@ EDITOR_JS = r"""
   var cnt = function (fid) { return spools.filter(function (s) { return (s.filament || {}).id === fid; }).length; };
   function blank() {
     return { fid: null, ext_id: "", name: "", vendor: "", material: "", color_hex: "", diameter: 1.75, density: 1.24, ext: "", bed: "",
-      initial_weight: 1000, spool_weight: 250, remaining_weight: 1000, location: "", lot_nr: "", price: "", comment: "", tag: "", extra: {},
+      initial_weight: 1000, spool_weight: 250, remaining_weight: 1000, location: "", lot_nr: "", price: "", comment: "", tag: "", extra: {}, dried: "", dry_days: "", dd0: "",
       tf: tblank(), ts: tblank(), tf0: tblank(), of: {}, os: {}, of0: {} };
   }
   function osm(ex) {
@@ -9692,6 +9975,7 @@ EDITOR_JS = r"""
     pick = how + ":" + (how === "mine" ? f.id : how === "cat" ? f.x : f.n);
     S.tf = tfrom(how === "mine" ? f.t : null); S.tf0 = tfrom(how === "mine" ? f.t : null);
     S.of = cp(how === "mine" ? f.os : null); S.of0 = cp(S.of);
+    S.dry_days = how === "mine" && f.dd ? f.dd : ""; S.dd0 = S.dry_days;
   }
   function load() { orca.postMessage({ type: "editor" }); }
   function find(qq) { cat.busy = true; cat.q = qq; orca.postMessage({ type: "catalogue", q: qq }); }
@@ -9705,22 +9989,33 @@ EDITOR_JS = r"""
       diameter: cl(nv(f.diameter)), density: cl(nv(f.density)), ext: cl(nv(f.settings_extruder_temp)), bed: cl(nv(f.settings_bed_temp)),
       initial_weight: r2(nv(s.initial_weight, f.weight)), spool_weight: r2(nv(s.spool_weight, f.spool_weight)), remaining_weight: r2(nv(s.remaining_weight)),
       location: s.location || "", lot_nr: s.lot_nr || "", price: r2(nv(s.price)), comment: s.comment || "",
-      tag: String(nv(dec(raw0.tag))), extra: {}, use: D ? (D.use[s.id] || []).slice() : null, tf: tv(f.extra), ts: tv(s.extra), of: osm(f.extra), os: osm(s.extra) };
+      tag: String(nv(dec(raw0.tag))), extra: {}, dried: String(dec(raw0.last_dried) || "").slice(0, 10), dry_days: ddays(f.extra), use: D ? (D.use[s.id] || []).slice() : null, tf: tv(f.extra), ts: tv(s.extra), of: osm(f.extra), os: osm(s.extra) };
     if (sw()) used = "mw";
     M = JSON.parse(JSON.stringify(S)); fillX(); load(); draw();
   }
   window.__spoolioEdit = function (s) { if (s) openEdit(s); else openAdd(); };
+  function ddays(ex) { var n = parseInt(dec((ex || {}).dry_days), 10); return n > 0 ? n : ""; }
+  var dfmt = function (v) { var t = Date.parse(v + "T12:00:00"); return t ? new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : v; };
+  function pDry() {
+    var c = M && !same(S.dried, M.dried) ? "chg" : "", n = Number(S.dry_days) || 0, t = Date.parse(S.dried + "T12:00:00"), nt = "";
+    if (t && n) { var due = new Date(t + n * 86400000).toLocaleDateString("en-GB", { day: "numeric", month: "short" }); nt = "Dry again by " + due + " (" + (S.material ? S.material + ", every " : "every ") + n + " days)."; }
+    else nt = n ? "Every " + n + " days for this filament." : "Set Dry Every on the filament to see when it's due again.";
+    return '<div style="margin-top:14px" class="' + c + '"><label class="fl">Last Dried</label><div class="drow"><div class="in"><input type="date" data-k="dried" value="' + esc(S.dried) + '"></div>' +
+      '<button type="button" class="sb pri" data-a="dried-now">Dried Today</button>' + (S.dried ? '<button type="button" class="sb" data-a="dried-clear">Clear</button>' : "") + '</div><div class="note">' + esc(nt) + '</div></div>';
+  }
   var LBL = { name: "Name", vendor: "Manufacturer", material: "Material", color_hex: "Colour", diameter: "Diameter", density: "Density", ext: "Nozzle Temp", bed: "Bed Temp",
-    initial_weight: "Filament Weight", spool_weight: "Empty Spool", remaining_weight: "Remaining", location: "Location", lot_nr: "Lot Number", price: "Price", comment: "Note", tag: "RFID Tag", use: "Use With" };
-  var unit = function (k) { return { initial_weight: " g", spool_weight: " g", remaining_weight: " g", price: " " + (D ? D.cur : "€"), diameter: " mm", density: " g/cm³", ext: " °C", bed: " °C" }[k] || ""; };
+    initial_weight: "Filament Weight", spool_weight: "Empty Spool", remaining_weight: "Remaining", location: "Location", lot_nr: "Lot Number", price: "Price", comment: "Note", tag: "RFID Tag", use: "Use With",
+    dried: "Last Dried", dry_days: "Dry Every" };
+  var unit = function (k) { return { initial_weight: " g", spool_weight: " g", remaining_weight: " g", price: " " + (D ? D.cur : "€"), diameter: " mm", density: " g/cm³", ext: " °C", bed: " °C", dry_days: " days" }[k] || ""; };
   var FILK = ["name", "vendor", "material", "color_hex", "diameter", "density", "ext", "bed"];
   var SPK = ["remaining_weight", "initial_weight", "spool_weight", "location", "lot_nr", "price", "comment"];
-  var STEPK = { amt: ["remaining_weight", "initial_weight", "spool_weight"], sto: ["location", "lot_nr", "price", "comment", "use"], tag: ["tag"], fil: FILK };
+  var STEPK = { amt: ["remaining_weight", "initial_weight", "spool_weight"], sto: ["location", "lot_nr", "price", "comment", "use", "dried"], tag: ["tag"], fil: FILK.concat(["dry_days"]) };
   var same = function (a, b) { return JSON.stringify(a == null ? "" : a) === JSON.stringify(b == null ? "" : b) || String(a) === String(b); };
   function fmt(k, v) {
     if (k === "use") return useTxt(v);
     if (v === "" || v == null || (Array.isArray(v) && !v.join(""))) return "Empty";
     if (k === "color_hex") return "#" + String(v).toUpperCase();
+    if (k === "dried") return dfmt(v);
     if (typeof v === "boolean") return v ? "Yes" : "No";
     if (Array.isArray(v)) return v.join(" - ");
     return String(v) + unit(k);
@@ -9728,7 +10023,7 @@ EDITOR_JS = r"""
   function diffs() {
     if (!M) return [];
     var d = [];
-    Object.keys(LBL).forEach(function (k) { if (!same(S[k], M[k])) d.push({ k: k, l: LBL[k], o: fmt(k, M[k]), n: fmt(k, S[k]), fil: FILK.indexOf(k) >= 0 }); });
+    Object.keys(LBL).forEach(function (k) { if (!same(S[k], M[k])) d.push({ k: k, l: LBL[k], o: fmt(k, M[k]), n: fmt(k, S[k]), fil: FILK.indexOf(k) >= 0 || k === "dry_days" }); });
     fields().forEach(function (f) { if (!same(S.extra[f.key], M.extra[f.key])) d.push({ k: "x:" + f.key, l: f.name, o: fmt("", M.extra[f.key]), n: fmt("", S.extra[f.key]) }); });
     (perSp() ? ["tf", "ts"] : ["tf"]).forEach(function (w) {
       var a = S[w], b = M[w], tl = w === "ts" ? " (This Spool)" : "";
@@ -9768,7 +10063,7 @@ EDITOR_JS = r"""
   function sum(id) {
     if (id === "fil") return S.name ? S.name : "Not Chosen Yet";
     if (id === "amt") return g(S.remaining_weight) + " Left";
-    if (id === "sto") return S.location || "No Location";
+    if (id === "sto") return (S.location || "No Location") + (S.dried ? " · Dried " + dfmt(S.dried).replace(/ \d{4}$/, "") : "");
     if (id === "tag") return S.tag ? "Tag " + S.tag.slice(0, 8) + "…" : "No Tag";
     if (id === "tune") {
       var o = S[perSp() && tg === "spool" ? "ts" : "tf"], a = tks().filter(function (t) { return o[t.k] !== ""; }).map(function (t) { return TS[t.k] + " " + o[t.k]; });
@@ -9828,7 +10123,7 @@ EDITOR_JS = r"""
       inp("vendor", "", { dis: dis, list: "pc-vend", ph: "Pick or Type a New One" }) +
       inp("material", "", { dis: dis, list: "pc-mats", ph: "PLA" }) +
       '<div class="' + (M && !same(S.color_hex, M.color_hex) ? "chg" : "") + '"><label class="fl">Colour</label><div class="col"><span class="sw" style="background:' + col + '"></span><div class="in" style="flex:1"><input data-k="color_hex" value="' + esc(String(S.color_hex).toUpperCase()) + '"' + (dis ? " disabled" : "") + ' placeholder="000000"></div></div></div>' +
-      inp("diameter", "mm", { dis: dis }) + inp("density", "g/cm³", { dis: dis }) + inp("ext", "°C", { dis: dis }) + inp("bed", "°C", { dis: dis }) + '</div>' +
+      inp("diameter", "mm", { dis: dis }) + inp("density", "g/cm³", { dis: dis }) + inp("ext", "°C", { dis: dis }) + inp("bed", "°C", { dis: dis }) + inp("dry_days", "days", { dis: dis, ph: "Optional" }) + '</div>' +
       '<datalist id="pc-vend">' + (D ? D.vendors : []).map(function (v) { return '<option value="' + esc(v) + '">'; }).join("") + '</datalist><datalist id="pc-mats"><option value="PLA"><option value="PETG"><option value="ABS"><option value="ASA"><option value="TPU"><option value="PA"><option value="PC"></datalist>';
   }
   function sw() { var v = Number(S.spool_weight); return S.spool_weight !== "" && v > 0 ? v : 0; }
@@ -9875,7 +10170,7 @@ EDITOR_JS = r"""
     var locs = []; spools.forEach(function (x) { if (x.location && locs.indexOf(x.location) < 0) locs.push(x.location); });
     return '<div class="f3">' + inp("location", "", { list: "pc-locs", ph: "e.g. Shelf" }) + inp("lot_nr", "", { ph: "Optional" }) + inp("price", (D ? D.cur : "€"), { ph: "Optional" }) + '</div>' +
       '<datalist id="pc-locs">' + locs.map(function (l) { return '<option value="' + esc(l) + '">'; }).join("") + '</datalist>' +
-      '<div style="margin-top:14px" class="' + (M && !same(S.comment, M.comment) ? "chg" : "") + '"><label class="fl">Note</label><textarea data-k="comment" placeholder="Optional">' + esc(S.comment) + '</textarea></div>' + pUse();
+      '<div style="margin-top:14px" class="' + (M && !same(S.comment, M.comment) ? "chg" : "") + '"><label class="fl">Note</label><textarea data-k="comment" placeholder="Optional">' + esc(S.comment) + '</textarea></div>' + pDry() + pUse();
   }
   function xf(f) {
     var val = S.extra[f.key], c = M && !same(val, M.extra[f.key]) ? "chg" : "", lb = '<label class="fl">' + esc(f.name) + '</label>';
@@ -10057,7 +10352,7 @@ EDITOR_JS = r"""
     pc.hidden = false;
   }
   function num(x) { var n = parseFloat(String(x).replace(",", ".")); return isNaN(n) ? x : n; }
-  var NUM = ["initial_weight", "spool_weight", "remaining_weight", "price", "diameter", "density", "ext", "bed"];
+  var NUM = ["initial_weight", "spool_weight", "remaining_weight", "price", "diameter", "density", "ext", "bed", "dry_days"];
   function keep(fn) {
     var a = document.activeElement, sel = null, pos = a && a.selectionStart, raw = a && a.value;
     if (a && a.dataset) { if (a.dataset.k) sel = '[data-k="' + a.dataset.k + '"]'; else if (a.dataset.x) sel = '[data-x="' + a.dataset.x + '"]'; else if (a.dataset.q) sel = '[data-q="1"]'; else if (a.dataset.t) sel = '[data-t="' + a.dataset.t + '"]'; else if (a.dataset.o) sel = 'input[data-o="' + CSS.escape(a.dataset.o) + '"]'; else if (a.dataset.on) sel = 'input[data-on="' + a.dataset.on + '"]'; }
@@ -10070,7 +10365,7 @@ EDITOR_JS = r"""
       }
     }
   }
-  var INT = ["ext", "bed"];
+  var INT = ["ext", "bed", "dry_days"];
   function nf(d) {
     if (d.k === "usedg") return "-d";
     if (d.k) return d.k === "mw" || NUM.indexOf(d.k) >= 0 ? (INT.indexOf(d.k) >= 0 ? "i" : "d") : "";
@@ -10134,6 +10429,8 @@ EDITOR_JS = r"""
         else if (FILK.indexOf(x.k) >= 0) msg.fil[x.k] = S[x.k];
         else if (x.k === "tag") msg.extra.tag = S.tag.trim();
         else if (x.k === "use") msg.use = S.use;
+        else if (x.k === "dried") (msg.dry = msg.dry || {}).at = S.dried;
+        else if (x.k === "dry_days") (msg.dry = msg.dry || {}).days = S.dry_days;
         else if (x.k.indexOf("t:") === 0) tput(msg, x.k.slice(2, 4), x.k.slice(5));
         else if (x.k.indexOf("o:") === 0) return;
         else msg.extra[x.k.slice(2)] = S.extra[x.k.slice(2)];
@@ -10149,6 +10446,8 @@ EDITOR_JS = r"""
       fields().forEach(function (f) { var v = S.extra[f.key]; if (v !== "" && v !== false && v != null) msg.extra[f.key] = v; });
       if (S.tag.trim()) msg.extra.tag = S.tag.trim();
       if (S.use && S.use.length) msg.use = S.use;
+      if (S.dried) (msg.dry = msg.dry || {}).at = S.dried;
+      if (!same(S.dry_days, S.dd0)) (msg.dry = msg.dry || {}).days = S.dry_days;
       tks().forEach(function (t) {
         if (!same(S.tf[t.k], S.tf0[t.k])) tput(msg, "tf", t.k);
         if (perSp() && S.ts[t.k] !== "") tput(msg, "ts", t.k);
@@ -10275,6 +10574,8 @@ EDITOR_JS = r"""
     if (a === "drop") done();
     if (a === "save") save();
     if (a === "unlock") { unlock = true; draw(); }
+    if (a === "dried-now") { var dn = new Date(); S.dried = dn.getFullYear() + "-" + ("0" + (dn.getMonth() + 1)).slice(-2) + "-" + ("0" + dn.getDate()).slice(-2); draw(); }
+    if (a === "dried-clear") { S.dried = ""; draw(); }
     if (a === "det-later") { orca.postMessage({ type: "new_skip", uid: pc.det.uid }); pc.hidden = true; toast("Won't ask again for this spool."); }
     if (a === "det-add") { var n = pc.det; openAdd(); prefill(n); draw(); }
     if (a === "os-rm") { var ri = d.o.indexOf("|"), rs = d.o.slice(0, ri), rm = S[ow()][rs]; if (rm) { delete rm[d.o.slice(ri + 1)]; if (!Object.keys(rm).length) delete S[ow()][rs]; } draw(); return; }
@@ -10830,6 +11131,8 @@ LOOK_JS = r"""
         '<div class="field-label">Show on Each Card:</div><div class="ck-grid">' +
           ck("tag", "Manufacturer Tag") + ck("mat", "Material") + ck("hex", "Colour Code") + ck("dia", "Diameter") + ck("loc", "Location") + ck("rfid", "RFID Chip") + ck("cart", "Cart Button") + '</div>' +
         '<div class="hint" style="margin-top:4px">The cart button only shows on low spools.</div>' +
+        '<div class="field-label" style="margin-top:14px">Spool Stats:</div>' + ck("hover", "Show Stats When Hovering a Spool") +
+        '<div class="hint" style="margin-top:4px">Shows usage trends, drying and recent prints when you rest the pointer on a spool. Turn it off to keep the plain tooltip.</div>' +
       '</div><div class="srow-r"><div class="label">Preview</div><div id="cd-prev"></div></div></div></div>' +
       '<div class="srow ap-pane"><h3><span class="emoji">⚖️</span>Configure Weights</h3><div class="srow-body"><div class="srow-l">' +
         '<div class="field-label">Units:</div>' + seg("units", [["g", "Grams"], ["kg", "Kilograms"]]) +
@@ -11691,8 +11994,17 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
                            "spool_columns": spool_columns(), "can_edit": source() == "spoolman",
                            "src_name": source_name(), "src_where": src_where(),
                            "src_ver": sm_version() if source() == "spoolman" and result.get("ok") else "",
-                           **printer_state(), **result})
+                           **self._sst(result), **printer_state(), **result})
         return result
+
+    def _sst(self, result: dict) -> dict:
+        if not result.get("ok") or not ui_cfg()["appearance"]["show"].get("hover"):
+            return {}
+        try:
+            return {"sst": spool_stats(), "sign": cur_sign() if source() == "spoolman" else ""}
+        except Exception:
+            log.exception("Spool stats failed")
+            return {}
 
     def _sync(self):
         """The Sync button: pull spools, resend failed bookings, then rewrite and reload the presets."""
