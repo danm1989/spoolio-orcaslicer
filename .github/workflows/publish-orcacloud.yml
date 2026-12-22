@@ -10,7 +10,7 @@ permissions:
 
 env:
   # Space-separated globs of the plugin files to upload (.whl / .py).
-  PLUGIN_FILES: "dist/*.py"
+  PLUGIN_FILES: "dist/*.whl"
 
 jobs:
   publish:
@@ -25,7 +25,7 @@ jobs:
       - name: Check the tag matches the plugin version
         run: python scripts/check_version.py "$GITHUB_REF_NAME"
 
-      - name: Build the plugin for every OS
+      - name: Build the plugin wheel
         run: python scripts/build.py
 
       - name: Publish release to OrcaCloud

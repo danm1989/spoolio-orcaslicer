@@ -1,0 +1,614 @@
+
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="__LOGODATA__">
+<style>
+  * { font-family: __FONT__; }
+  html { overscroll-behavior-x: none; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; padding: 24px 28px; box-sizing: border-box; font-size: 13px;
+    display: flex; flex-direction: column; line-height: 1.4;
+    background: var(--orca-bg); color: var(--orca-fg);
+  }
+  .header {
+    display: flex; align-items: center; gap: 12px;
+    padding-bottom: 14px; margin-bottom: 18px;
+    border-bottom: 1px solid var(--orca-border);
+  }
+  .header img.logo { width: 52px; height: 52px; flex-shrink: 0; }
+  h2 { margin: 0; font-size: 20px; font-weight: 700; color: var(--orca-fg); }
+  .step { display: flex; gap: 12px; margin-bottom: 16px; }
+  .step-num {
+    flex-shrink: 0; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--orca-accent); color: var(--orca-accent-fg); font-size: 12px; font-weight: 700;
+  }
+  .step h4 { margin: 0 0 3px 0; font-size: 14px; font-weight: 700; color: var(--orca-accent); }
+  .step p { margin: 0; color: var(--orca-muted); text-align: justify; }
+  .step strong { color: var(--orca-fg); }
+  .divider { border-top: 1px solid var(--orca-border); margin: 4px 0 16px 0; }
+  h3 { margin: 0 0 8px 0; font-size: 14px; font-weight: 700; color: var(--orca-accent); }
+  h3 .emoji { margin-right: 6px; font-size: 22px; vertical-align: -3px; display: inline-block; }
+  label { display: block; margin-bottom: 8px; }
+  input {
+    width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: 13px;
+    background: var(--orca-bg); color: var(--orca-fg);
+    border: 1px solid var(--orca-border); border-radius: 6px;
+  }
+  input:focus { outline: none; border-color: var(--orca-accent); }
+  .status { margin-top: 8px; font-size: 12px; }
+  .divider.spaced { margin-top: 18px; }
+  .hint { margin-top: 6px; font-size: 12px; color: var(--orca-muted); }
+  .check-row { display: flex; align-items: center; gap: 8px; margin: 0 0 12px 0; cursor: pointer; }
+  .check-row input {
+    -webkit-appearance: none; appearance: none; flex: none; width: 17px; height: 17px; margin: 0;
+    border: 1.5px solid var(--orca-muted); border-radius: 4px; background: transparent; cursor: pointer;
+  }
+  .check-row input:hover { border-color: var(--orca-accent); }
+  .check-row input:checked {
+    border-color: #2fbfa8;
+    background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%232fbfa8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 13px no-repeat;
+  }
+  .margin-row { display: flex; align-items: center; gap: 12px; }
+  .margin-row label { margin: 0; }
+  .margin-row input { width: 90px; }
+  .seg { display: inline-flex; margin: 6px 0 14px; border: 1px solid var(--orca-border); border-radius: 6px; overflow: hidden; }
+  .seg label { margin: 0; padding: 6px 18px; cursor: pointer; border-right: 1px solid var(--orca-border); }
+  .seg label:last-child { border-right: 0; }
+  .seg label.on { background: var(--orca-accent); color: var(--orca-accent-fg); font-weight: 700; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .ws-card {
+    display: flex; gap: 11px; align-items: flex-start; padding: 13px 14px 11px;
+    border: 1px solid var(--orca-border); border-radius: 14px;
+    background: var(--orca-border);
+    background: color-mix(in srgb, var(--orca-fg) 5%, var(--orca-bg) 95%);
+  }
+  .ws-swatch {
+    flex: none; width: 42px; height: 42px; border-radius: 50%; background: #1a1a1a;
+    border: 2px solid rgba(255, 255, 255, 0.15); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+  }
+  .ws-main { flex: 1; min-width: 0; }
+  .ws-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .ws-name { font-weight: 700; }
+  .ws-pct { color: var(--orca-muted); font-size: 12px; }
+  .ws-bar { height: 5px; margin: 6px 0 5px; border-radius: 3px; background: rgba(127, 127, 127, 0.25); overflow: hidden; }
+  .ws-bar i { display: block; height: 100%; width: 64%; background: #1a1a1a; }
+  .ws-sub { font-size: 12px; color: var(--orca-muted); font-style: italic; }
+  .lay-prev { display: grid; gap: 8px; }
+  .lay-prev.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lay-prev .ws-card { padding: 9px 11px 8px; gap: 9px; }
+  .lay-prev .ws-swatch { width: 26px; height: 26px; }
+  .lay-prev .ws-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lay-prev .ws-top span:last-child { font-size: 12px; flex: none; }
+  .lay-prev .ws-bar { margin: 5px 0 0; }
+  #prog-opts { padding-left: 25px; }
+  .pp-card { padding: 12px 14px; border: 1px solid var(--orca-border); border-radius: 14px; background: var(--orca-border); background: color-mix(in srgb, var(--orca-fg) 5%, var(--orca-bg) 95%); }
+  .pp-top { display: flex; align-items: center; gap: 10px; }
+  .pp-name { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pp-chip { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: color-mix(in srgb, var(--orca-accent) 22%, transparent); color: #3cc9b9; }
+  .pp-pct { margin-left: auto; font-size: 18px; font-weight: 800; }
+  .pp-bar { height: 8px; margin: 8px 0 7px; border-radius: 4px; background: rgba(127, 127, 127, 0.25); overflow: hidden; }
+  .pp-bar i { display: block; height: 100%; width: 37%; background: var(--orca-accent); }
+  .pp-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--orca-muted); }
+  .pp-meta b { color: var(--orca-fg); }
+  #pp-slot { display: inline-flex; align-items: center; gap: 6px; }
+  #pp-slot .d { width: 10px; height: 10px; border-radius: 50%; background: #ae835b; border: 2px solid rgba(255, 255, 255, 0.18); }
+  .pp-off { display: none; color: var(--orca-muted); font-style: italic; }
+  .prog-off #prog-opts, .prog-off #pp-card { display: none; }
+  .cur-prev { display: flex; flex-direction: column; gap: 10px; max-width: 340px; }
+  .cur-tile, .cur-row { border: 1px solid var(--orca-border); border-radius: 10px; padding: 10px 14px; background: var(--orca-border); background: color-mix(in srgb, var(--orca-fg) 5%, var(--orca-bg) 95%); }
+  .cur-tile span { font-size: 12px; color: var(--orca-muted); }
+  .cur-tile b { display: block; font-size: 20px; margin-top: 3px; }
+  .cur-tile b .cur { font-size: inherit; color: inherit; }
+  .cur-row { display: flex; gap: 14px; font-size: 13px; }
+  .cur-row .nm { flex: 1; font-weight: 600; }
+  #cur-seg label { white-space: nowrap; padding: 6px 12px; }
+  .st-off { display: none; color: var(--orca-muted); font-style: italic; }
+  .stats-off #stats-opts, .stats-off #cur-prev { display: none; }
+  .stats-off #stats-off { display: block; }
+  .prog-off .pp-off { display: block; }
+  input[type="checkbox"] { width: 16px; height: 16px; padding: 0; margin: 0; accent-color: var(--orca-accent); }
+  .status.ok { color: #3fb950; }
+  .status.error { color: #d9534f; }
+  .footer {
+    margin-top: auto; padding-top: 14px; display: flex; align-items: center;
+    gap: 10px; justify-content: flex-end; border-top: 1px solid var(--orca-border);
+  }
+  .about { margin-top: 16px; font-size: 11px; color: var(--orca-muted); line-height: 1.7; }
+  .about .logpath { word-break: break-all; user-select: text; }
+  .version-row { margin-right: auto; min-width: 0; font-size: 11px; line-height: 1.7; color: var(--orca-muted); }
+  .header h2 { flex: 1; min-width: 0; }
+  button {
+    padding: 9px 18px; cursor: pointer; border-radius: 6px; font-size: 13px;
+    font-weight: 700; border: 1px solid transparent;
+    background: transparent; color: var(--orca-fg);
+  }
+  button.primary, button.test { background: var(--orca-accent); color: var(--orca-accent-fg); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .url-row { display: flex; gap: 8px; }
+  .url-row input { flex: 1; min-width: 0; }
+  button.test { white-space: nowrap; }
+  .status.pending { color: var(--orca-muted); }
+  .src-hidden { display: none; }
+  .hint.warn { color: #e0a030; }
+  #src-bambu .field-label { margin-top: 4px; }
+  #bambu-resend { color: var(--orca-accent); }
+  select { padding: 10px 12px; font-size: 13px; font-family: inherit; background: var(--orca-bg); color: var(--orca-fg); border: 1px solid var(--orca-border); border-radius: 6px; }
+  select:focus { outline: none; border-color: var(--orca-accent); }
+  select option { background: var(--orca-bg); color: var(--orca-fg); }
+  button.primary:hover, button.test:hover { filter: brightness(1.08); }
+  button.icon-btn { padding: 6px; line-height: 0; }
+  button.link { padding: 0 0 0 6px; border: none; font-size: 11px; font-weight: 400; text-decoration: underline; }
+  /* The host's own button:hover styling would otherwise repaint these; keep them static. */
+  button.icon-btn, button.icon-btn:hover, button.icon-btn:focus, button.icon-btn:active {
+    color: var(--orca-accent-fg) !important; background: var(--orca-accent) !important;
+    border-color: var(--orca-accent) !important; box-shadow: none !important;
+  }
+  button.link, button.link:hover, button.link:focus, button.link:active {
+    color: var(--orca-accent) !important; background: none !important; box-shadow: none !important;
+  }
+</style>
+</head>
+<body>
+  <!--header--><div class="header">
+    __LOGO__<h2>__PLUGIN_NAME__</h2>
+    <button class="icon-btn" id="feedback" title="Send feedback or report a bug" aria-label="Send feedback">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>
+    </button>
+  </div><!--/header-->
+
+  <!--steps--><div class="step">
+    <div class="step-num">1</div>
+    <div>
+      <h4>Pick Your Source</h4>
+      <p>Use your self-hosted Spoolman server, or Bambu Cloud.</p>
+    </div>
+  </div>
+  <div class="step">
+    <div class="step-num">2</div>
+    <div>
+      <h4>Browse Your Spools</h4>
+      <p>Each card shows the filament color, remaining weight, and an RFID badge where a
+      tag is linked. Filter, sort, or group the list by material, manufacturer, or location.</p>
+    </div>
+  </div><!--/steps-->
+  <div class="divider"></div>
+
+  <!--reorder--><h3><span class="emoji">🛒</span>Configure Filament Reorder</h3>
+  <label class="check-row"><input id="show-cart" type="checkbox" __CART_CHECKED__>Show a Cart Button for Reordering Low-Stock Spools</label>
+  <label for="low-stock" class="field-label">Low Stock Warning (Grams):</label>
+  <input id="low-stock" type="number" min="0" step="10" value="__LOW_STOCK__">
+  <div class="hint">Below this weight, a spool's remaining weight turns amber, then red as it runs out.</div><!--/reorder-->
+
+  <div class="divider spaced"></div>
+
+  <!--check--><h3><span class="emoji">⚠️</span>Configure Filament Check</h3>
+  <label class="check-row"><input id="plate-check" type="checkbox" __PLATE_CHECKED__>Show Filament Check Notifications</label>
+  <div class="margin-row" title="Warns when a plate needs more than a spool has left, or would leave less than this margin spare.">
+    <label for="plate-margin">Safety Margin (%):</label>
+    <input id="plate-margin" type="number" min="0" max="50" step="5" value="__PLATE_MARGIN__">
+  </div>
+<!--/check-->
+  <!--check-hint--><div class="hint">OrcaSlicer also has to run the check: switch on Spoolio Slice Sync in your process settings, under <span style="white-space: nowrap">Others &gt; Slicing Pipeline Plugin</span>.</div><!--/check-hint-->
+
+  <div class="divider spaced"></div>
+
+  <!--weights--><h3><span class="emoji">⚖️</span>Configure Spool Weights</h3>
+  <div class="field-label">Show the remaining weight on spool cards as:</div>
+  <div class="seg" id="weight-seg">
+    <label><input type="radio" name="weight-display" value="grams">Grams</label>
+    <label><input type="radio" name="weight-display" value="percent">Percentage</label>
+    <label><input type="radio" name="weight-display" value="both">Both</label>
+  </div><!--/weights-->
+  <!--weights-preview--><div class="ws-card">
+    <div class="ws-swatch"></div>
+    <div class="ws-main">
+      <div class="ws-top"><span class="ws-name">PLA Matte - Black</span><span id="weight-sample"></span></div>
+      <div class="ws-bar"><i></i></div>
+      <div class="ws-sub">PLA · #1A1A1A · 1.75mm</div>
+    </div>
+  </div><!--/weights-preview-->
+
+  <div class="divider spaced"></div>
+
+  <!--layout--><h3><span class="emoji">📋</span>Configure Spool List</h3>
+  <div class="field-label">Show spools on the Spools tab as:</div>
+  <div class="seg" id="cols-seg">
+    <label><input type="radio" name="spool-cols" value="1">Single Column</label>
+    <label><input type="radio" name="spool-cols" value="2">Two Columns</label>
+  </div>
+  <div class="hint">In a narrow window, two columns fall back to a single column so names stay readable.</div><!--/layout-->
+  <!--layout-preview--><div class="lay-prev" id="lay-prev">
+    <div class="ws-card"><div class="ws-swatch" style="background:#1a1a1a"></div><div class="ws-main"><div class="ws-top"><span class="ws-name">PLA Matte - Black</span><span>640 g</span></div><div class="ws-bar"><i style="width:64%;background:#1a1a1a"></i></div></div></div>
+    <div class="ws-card"><div class="ws-swatch" style="background:#C12E1F"></div><div class="ws-main"><div class="ws-top"><span class="ws-name">PLA Basic - Red</span><span>530 g</span></div><div class="ws-bar"><i style="width:53%;background:#C12E1F"></i></div></div></div>
+    <div class="ws-card"><div class="ws-swatch" style="background:#2850A8"></div><div class="ws-main"><div class="ws-top"><span class="ws-name">PETG HF - Cobalt Blue</span><span>770 g</span></div><div class="ws-bar"><i style="width:77%;background:#2850A8"></i></div></div></div>
+    <div class="ws-card"><div class="ws-swatch" style="background:#3F8E43"></div><div class="ws-main"><div class="ws-top"><span class="ws-name">PLA Basic - Bambu Green</span><span>700 g</span></div><div class="ws-bar"><i style="width:70%;background:#3F8E43"></i></div></div></div>
+  </div><!--/layout-preview-->
+
+  <div class="divider spaced"></div>
+
+  <!--printer--><h3><span class="emoji">🧵</span>Configure Printer</h3>
+  <label class="check-row"><input id="show-progress" type="checkbox">Show Print Progress on the Printer Tab</label>
+  <div id="prog-opts">
+    <label class="check-row"><input id="prog-finish" type="checkbox">Show the Estimated Finish Time</label>
+    <label class="check-row"><input id="prog-slot" type="checkbox">Highlight the AMS Slot in Use</label>
+    <div class="field-label">When no print is running:</div>
+    <div class="seg" id="idle-seg">
+      <label><input type="radio" name="progress-idle" value="line">Keep Print Progress Visible</label>
+      <label><input type="radio" name="progress-idle" value="hide">Hide Print Progress</label>
+    </div>
+  </div>
+  <div class="hint">Print progress requires a Live Link connection to the printer(s).</div><!--/printer-->
+  <!--printer-preview--><div class="pp-card" id="pp-card">
+    <div class="pp-top"><span class="pp-name">Desk_Organiser_Plate_1</span><span class="pp-chip">Printing</span><span class="pp-pct">37%</span></div>
+    <div class="pp-bar"><i></i></div>
+    <div class="pp-meta"><span>Layer <b>142</b> / 380</span><span><b>2 h 04 min</b> left</span><span id="pp-finish">Done around 11:24</span><span id="pp-slot"><span class="d"></span>AMS 1 Slot 2</span></div>
+  </div>
+  <div class="pp-card pp-off" id="pp-off">Print Progress is hidden. The Printer tab starts with your printers.</div><!--/printer-preview-->
+
+  <div class="divider spaced"></div>
+
+  <!--server--><h3><span class="emoji">🌐</span>Choose Your Source</h3>
+  <div class="field-label">Where should Spoolio read your spools from?</div>
+  <div class="seg" id="src-seg">
+    <label><input type="radio" name="spool-source" value="spoolman">Spoolman</label>
+    <label><input type="radio" name="spool-source" value="bambu">Bambu Cloud</label>
+  </div>
+  <div id="src-spoolman">
+    <label for="url">Enter the URL of your self-hosted Spoolman server:</label>
+    <div class="url-row">
+      <input id="url" type="text" value="__URL__" placeholder="__DEFAULT_URL__">
+      <button class="test" id="test">Test</button>
+    </div>
+    <div class="status __STATUS_CLASS__" id="conn-status">__STATUS_TEXT__</div>
+  </div>
+  <div id="src-bambu" class="src-hidden">
+    <div id="bambu-in" class="src-hidden">
+      <div class="field-label">Bambu Cloud Account</div>
+      <div class="url-row">
+        <input id="bambu-account" type="text" readonly value="__BAMBU_ACCOUNT__">
+        <button class="test" id="bambu-test">Test Connection</button>
+        <button class="test" id="bambu-out">Sign Out</button>
+      </div>
+    </div>
+    <div id="bambu-login">
+      <div class="field-label">Sign in with your Bambu Cloud account</div>
+      <input id="bambu-email" type="text" placeholder="Email" autocomplete="off">
+      <div class="url-row" style="margin-top: 8px">
+        <input id="bambu-pass" type="password" placeholder="Password" autocomplete="off">
+        <select id="bambu-region"><option value="global">Global</option><option value="china">China</option></select>
+        <button class="test" id="bambu-signin">Sign In</button>
+      </div>
+    </div>
+    <div id="bambu-code" class="src-hidden">
+      <div class="field-label" id="bambu-code-label">Enter your Bambu Lab verification code</div>
+      <div class="url-row">
+        <input id="bambu-code-input" type="text" autocomplete="off" placeholder="Code">
+        <button class="test" id="bambu-verify">Verify</button>
+        <button class="test" id="bambu-back">Back</button>
+      </div>
+      <div class="hint"><a href="#" id="bambu-resend">Send a New Code</a></div>
+    </div>
+    <div class="status pending" id="bambu-status">__BAMBU_STATUS__</div>
+    <div class="hint warn"><strong>!</strong> Experimental: this uses Bambu's unofficial cloud
+    service, which Bambu can change at any time. Spoolio never stores your password.</div>
+  </div><!--/server-->
+
+  <div class="divider spaced"></div>
+
+  <!--stats--><h3><span class="emoji">📊</span>Configure Stats</h3>
+  <label class="check-row"><input id="show-stats" type="checkbox">Show the Stats Tab</label>
+  <div id="stats-opts">
+    <div class="field-label">Show filament costs in:</div>
+    <div class="seg" id="cur-seg">
+      <label><input type="radio" name="stats-cur" value="spoolman">From Spoolman (<span id="cur-code">__CUR_CODE__</span>)</label>
+      <label><input type="radio" name="stats-cur" value="gbp">£ GBP</label>
+      <label><input type="radio" name="stats-cur" value="eur">€ EUR</label>
+      <label><input type="radio" name="stats-cur" value="usd">$ USD</label>
+    </div>
+    <div class="hint">Costs come from the spool prices in Spoolman. From Spoolman uses the currency set in Spoolman's own settings. Picking another only changes the symbol, it doesn't convert prices.</div>
+  </div>
+  <div class="hint">Spoolio keeps recording print history while the tab is hidden, so your stats are complete if you turn it on later.</div><!--/stats-->
+  <!--stats-preview--><div class="cur-prev" id="cur-prev">
+    <div class="cur-tile"><span>Filament Cost</span><b><span class="cur">£</span>24.10</b></div>
+    <div class="cur-row"><span class="nm">Headphone_Stand.3mf</span><span>94.3 g</span><span><span class="cur">£</span>2.08</span></div>
+  </div>
+  <div class="pp-card st-off" id="stats-off">The Stats tab is hidden. Print history is still recorded.</div><!--/stats-preview-->
+
+  <!--about--><div class="about">
+    <div class="logpath">Log file: __LOG_PATH__</div>
+  </div><!--/about-->
+
+  <!--footer--><div class="footer">
+    <div class="version-row">
+      <span>Plugin version __VERSION__</span>
+      <button class="link" id="check-update">Check for Updates</button>
+      <span id="update-status"></span>
+    </div>
+    <button id="cancel">Cancel</button>
+    <button class="primary" id="save" disabled>Save &amp; Close</button>
+  </div><!--/footer-->
+  <script>
+    document.getElementById("cancel").addEventListener("click", function () {
+      orca.postMessage({ type: "cancel" });
+    });
+    const urlEl = document.getElementById("url");
+    const saveEl = document.getElementById("save");
+    const statusEl = document.getElementById("conn-status");
+    const norm = function (u) { return u.trim().replace(/\/+$/, ""); };
+    const srcRadios = document.querySelectorAll('input[name="spool-source"]');
+    function srcPick() {
+      const picked = document.querySelector('input[name="spool-source"]:checked');
+      return picked ? picked.value : "spoolman";
+    }
+    let verifiedBambu = __VERIFIED_BAMBU__;
+
+    // Save stays disabled until the URL passes a test. An already-connected saved URL
+    // counts as passed, so other settings can be changed on their own.
+    let verifiedUrl = __VERIFIED_URL__;
+    let verifiedText = statusEl.textContent;
+
+    function setStatus(text, cls) {
+      statusEl.textContent = text;
+      statusEl.className = "status " + cls;
+    }
+    function refreshSave() {
+      if (srcPick() === "bambu") {
+        saveEl.disabled = !verifiedBambu;
+        return;
+      }
+      const url = norm(urlEl.value);
+      saveEl.disabled = !(url && url === verifiedUrl);
+    }
+
+    urlEl.addEventListener("input", function () {
+      if (norm(urlEl.value) === verifiedUrl) {
+        setStatus(verifiedText, "ok");
+      } else {
+        setStatus("Press Test to check the connection before saving.", "pending");
+      }
+      refreshSave();
+    });
+
+    document.getElementById("test").addEventListener("click", function () {
+      setStatus("Testing connection...", "pending");
+      orca.postMessage({ type: "test", source: "spoolman", url: urlEl.value.trim() });
+    });
+
+    const bambuStatus = document.getElementById("bambu-status");
+    const bambuAccount = document.getElementById("bambu-account");
+    function setBambu(text, cls) {
+      bambuStatus.textContent = text;
+      bambuStatus.className = "status " + cls;
+    }
+    function checkBambu() {
+      setBambu("Connecting to Bambu Cloud...", "pending");
+      orca.postMessage({ type: "test", source: "bambu" });
+    }
+    document.getElementById("bambu-test").addEventListener("click", checkBambu);
+    const bambuPanes = ["in", "login", "code"];
+    function bambuPane(name) {
+      bambuPanes.forEach(function (p) {
+        document.getElementById(p === "in" ? "bambu-in" : "bambu-" + p).classList.toggle("src-hidden", p !== name);
+      });
+    }
+    let bambuStep = "password";
+    function bambuSend(action, extra) {
+      setBambu({ password: "Signing in...", sign_out: "Signing out...", resend: "Sending a new code..." }[action] ||
+               "Verifying your code...", "pending");
+      orca.postMessage(Object.assign({ type: "bambu_auth", action: action }, extra || {}));
+    }
+    document.getElementById("bambu-signin").addEventListener("click", function () {
+      const passEl = document.getElementById("bambu-pass");
+      bambuSend("password", {
+        account: document.getElementById("bambu-email").value,
+        password: passEl.value,
+        region: document.getElementById("bambu-region").value,
+      });
+      passEl.value = "";
+    });
+    document.getElementById("bambu-verify").addEventListener("click", function () {
+      bambuSend(bambuStep, { code: document.getElementById("bambu-code-input").value });
+    });
+    document.getElementById("bambu-code-input").addEventListener("keydown", function (e) {
+      if (e.key === "Enter") document.getElementById("bambu-verify").click();
+    });
+    document.getElementById("bambu-resend").addEventListener("click", function (e) {
+      e.preventDefault();
+      bambuSend("resend");
+    });
+    document.getElementById("bambu-back").addEventListener("click", function () {
+      bambuPane("login");
+      setBambu("Signed out", "pending");
+    });
+    document.getElementById("bambu-out").addEventListener("click", function () {
+      verifiedBambu = false;
+      bambuSend("sign_out");
+    });
+    function showSource(event) {
+      const mode = srcPick();
+      srcRadios.forEach(function (r) { r.parentNode.classList.toggle("on", r.checked); });
+      document.getElementById("src-spoolman").classList.toggle("src-hidden", mode !== "spoolman");
+      document.getElementById("src-bambu").classList.toggle("src-hidden", mode !== "bambu");
+      if (mode === "bambu" && !verifiedBambu && event && event.isTrusted) checkBambu();
+      refreshSave();
+    }
+    srcRadios.forEach(function (r) { r.addEventListener("change", showSource); });
+    document.querySelector('input[name="spool-source"][value=' + __SOURCE__ + ']').checked = true;
+    showSource();
+    if (srcPick() === "bambu") checkBambu();
+
+    document.getElementById("feedback").addEventListener("click", function () {
+      orca.postMessage({ type: "feedback" });
+    });
+    const wRadios = document.querySelectorAll('input[name="weight-display"]');
+    const wSample = document.getElementById("weight-sample");
+    function wPick() {
+      const picked = document.querySelector('input[name="weight-display"]:checked');
+      return picked ? picked.value : "both";
+    }
+    function showWeight() {
+      const mode = wPick();
+      wRadios.forEach(function (r) { r.parentNode.classList.toggle("on", r.checked); });
+      wSample.innerHTML = mode === "grams" ? "640 g"
+        : mode === "percent" ? "64%"
+        : '<span class="ws-pct">64% ·</span> 640 g';
+    }
+    wRadios.forEach(function (r) { r.addEventListener("change", showWeight); });
+    document.querySelector('input[name="weight-display"][value=' + __WEIGHT_MODE__ + ']').checked = true;
+    showWeight();
+    const cRadios = document.querySelectorAll('input[name="spool-cols"]');
+    function cPick() {
+      const picked = document.querySelector('input[name="spool-cols"]:checked');
+      return picked ? Number(picked.value) : 1;
+    }
+    function showCols() {
+      cRadios.forEach(function (r) { r.parentNode.classList.toggle("on", r.checked); });
+      document.getElementById("lay-prev").classList.toggle("two", cPick() === 2);
+    }
+    cRadios.forEach(function (r) { r.addEventListener("change", showCols); });
+    document.querySelector('input[name="spool-cols"][value="' + __COLUMNS__ + '"]').checked = true;
+    showCols();
+    const progOn = document.getElementById("show-progress");
+    const progFinish = document.getElementById("prog-finish");
+    const progSlot = document.getElementById("prog-slot");
+    const idleRadios = document.querySelectorAll('input[name="progress-idle"]');
+    function progPick() {
+      const idle = document.querySelector('input[name="progress-idle"]:checked');
+      return { on: progOn.checked, finish: progFinish.checked, slot: progSlot.checked, idle: idle ? idle.value : "line" };
+    }
+    function showProgress() {
+      (progOn.closest(".srow") || document.body).classList.toggle("prog-off", !progOn.checked);
+      document.getElementById("pp-finish").hidden = !progFinish.checked;
+      document.getElementById("pp-slot").hidden = !progSlot.checked;
+      idleRadios.forEach(function (r) { r.parentNode.classList.toggle("on", r.checked); });
+    }
+    [progOn, progFinish, progSlot].concat(Array.from(idleRadios)).forEach(function (el) {
+      el.addEventListener("change", showProgress);
+    });
+    (function (p) {
+      progOn.checked = p.on;
+      progFinish.checked = p.finish;
+      progSlot.checked = p.slot;
+      document.querySelector('input[name="progress-idle"][value="' + p.idle + '"]').checked = true;
+    })(__PROGRESS__);
+    showProgress();
+    const statsOn = document.getElementById("show-stats");
+    const curRadios = document.querySelectorAll('input[name="stats-cur"]');
+    const CUR = { gbp: "£", eur: "€", usd: "$" };
+    function statsPick() {
+      const c = document.querySelector('input[name="stats-cur"]:checked');
+      return { on: statsOn.checked, cur: c ? c.value : "spoolman" };
+    }
+    function showStats() {
+      const st = statsPick();
+      (statsOn.closest(".srow") || document.body).classList.toggle("stats-off", !st.on);
+      curRadios.forEach(function (r) { r.parentNode.classList.toggle("on", r.checked); });
+      const code = st.cur === "spoolman" ? document.getElementById("cur-code").textContent : st.cur.toUpperCase();
+      const sign = CUR[code.toLowerCase()] || code + " ";
+      document.querySelectorAll("#cur-prev .cur").forEach(function (e) { e.textContent = sign; });
+    }
+    [statsOn].concat(Array.from(curRadios)).forEach(function (el) { el.addEventListener("change", showStats); });
+    (function (st) {
+      statsOn.checked = st.on;
+      document.querySelector('input[name="stats-cur"][value="' + st.cur + '"]').checked = true;
+    })(__STATS__);
+    showStats();
+    const updateEl = document.getElementById("update-status");
+    document.getElementById("check-update").addEventListener("click", function () {
+      updateEl.textContent = "Checking...";
+      orca.postMessage({ type: "check_update" });
+    });
+    function showUpdate(data) {
+      updateEl.textContent = "";
+      if (!data.ok) {
+        updateEl.textContent = data.error;
+      } else if (data.newer) {
+        const link = document.createElement("button");
+        link.className = "link";
+        link.textContent = "Version " + data.version + " is available - view release";
+        link.addEventListener("click", function () { orca.postMessage({ type: "release" }); });
+        updateEl.appendChild(link);
+      } else {
+        updateEl.textContent = "You're up to date.";
+      }
+    }
+
+    orca.onMessage(function (data) {
+      if (data && data.type === "update_result") {
+        showUpdate(data);
+        return;
+      }
+      if (data && data.type === "bambu_auth_result") {
+        if (!data.ok) {
+          setBambu(data.error || "Sign in failed", "error");
+        } else if (data.step === "done") {
+          document.getElementById("bambu-code-input").value = "";
+          checkBambu();
+        } else if (data.step === "out") {
+          bambuPane("login");
+          bambuAccount.value = "Signed out";
+          setBambu("Signed out", "pending");
+          refreshSave();
+        } else {
+          bambuStep = data.step;
+          document.getElementById("bambu-code-label").textContent = "Enter your Bambu Lab verification code";
+          document.getElementById("bambu-resend").parentNode.classList.toggle("src-hidden", data.step === "tfa");
+          bambuPane("code");
+          document.getElementById("bambu-code-input").focus();
+          setBambu(data.warn ? "Bambu didn't confirm it sent a code (" + data.warn + "). Check your email, or use Send a New Code"
+                   : data.step === "tfa" ? "Enter the code from your authenticator app" : "Enter the code Bambu Lab emailed you", data.warn ? "error" : "pending");
+        }
+        return;
+      }
+      if (!data || data.type !== "test_result") return;
+      if (data.source === "bambu") {
+        bambuAccount.value = data.account || "Signed out";
+        verifiedBambu = !!data.ok;
+        bambuPane(data.ok || !data.signin ? "in" : "login");
+        if (data.ok) {
+          setBambu("Connected to Bambu Cloud", "ok");
+        } else {
+          const why = data.error || "connection failed";
+          setBambu("Not connected - " + why.charAt(0).toLowerCase() + why.slice(1), "error");
+        }
+        refreshSave();
+        return;
+      }
+      if (data.ok) {
+        verifiedUrl = norm(data.url || "");
+        verifiedText = "Connected - Spoolman v" + data.version;
+        if (norm(urlEl.value) === verifiedUrl) setStatus(verifiedText, "ok");
+      } else {
+        setStatus(data.error || "Connection failed", "error");
+      }
+      refreshSave();
+    });
+
+    // Confirms the message listener above is registered before Python sends
+    // anything unprompted; see _on_settings's "ready" handler.
+    orca.postMessage({ type: "ready" });
+
+    saveEl.addEventListener("click", function () {
+      const url = urlEl.value.trim();
+      const lowStock = document.getElementById("low-stock").value;
+      orca.postMessage({
+        type: "save", source: srcPick(), url: url, low_stock: lowStock,
+        plate_check: document.getElementById("plate-check").checked,
+        plate_margin: document.getElementById("plate-margin").value,
+        weight_display: wPick(),
+        show_cart: document.getElementById("show-cart").checked,
+        spool_columns: cPick(),
+        progress: progPick(),
+        stats: statsPick(),
+        appearance: window.__spoolioLook(),
+        presets: window.__spoolioPresets(),
+      });
+    });
+    refreshSave();
+  </script>
+</body>
+</html>

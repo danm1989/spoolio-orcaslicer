@@ -1,11 +1,14 @@
-# Tooling config only - the plugin itself is a single file with PEP 723
-# metadata at the top of plugin/spoolio/spoolio_any.py.
+# Tooling config only. The plugin is the spoolio package in plugin/spoolio, and
+# scripts/build.py turns it into the wheel in dist/.
 [tool.ruff]
 line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]
-# The plugin file embeds HTML, CSS and JavaScript as string constants, which
-# contain long lines; Python code itself is kept within 100 columns.
+# Some Python lines run past 100 columns; the page HTML, CSS and JavaScript live in plugin/spoolio/web.
 ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# Modules that import each other do so at the end of the file.
+"plugin/spoolio/**" = ["E402"]

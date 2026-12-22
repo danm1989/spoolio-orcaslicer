@@ -1,0 +1,42 @@
+
+  #view-settings { margin: 0 auto; }
+  #view-settings .srow {
+    margin: 0 0 14px; border: 1px solid var(--orca-border); border-radius: 12px;
+    background: color-mix(in srgb, var(--orca-fg) 3%, var(--orca-bg) 97%);
+  }
+  #view-settings .srow > h3 {
+    display: flex; align-items: center; margin: 0; padding: 14px 18px 0;
+  }
+  #view-settings .srow-body {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; padding: 12px 18px 16px;
+  }
+  #view-settings .srow-r .label {
+    margin-bottom: 8px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--orca-muted);
+  }
+  #view-settings .srow-r > .hint { margin-top: 0; }
+  #view-settings .srow .step { margin-bottom: 10px; }
+  #view-settings .srow .step:last-child { margin-bottom: 0; }
+  #view-settings .srow .seg:last-child { margin-bottom: 0; }
+  #view-settings .srow .check-row:last-child { margin-bottom: 0; }
+  #view-settings .footer { border-top: none; padding-top: 6px; }
+  #view-settings .foot-diag { margin-right: auto; min-width: 0; font-size: 11px; line-height: 1.6; color: var(--orca-muted); }
+  #view-settings .foot-diag .version-row, #view-settings .foot-diag .about { margin: 0; }
+  #view-settings .preview {
+    padding: 14px 16px; border: 1px solid var(--orca-border); border-radius: 10px;
+    background: var(--orca-border);
+    background: color-mix(in srgb, var(--orca-fg) 5%, var(--orca-bg) 95%);
+  }
+  #view-settings .preview-count { font-weight: 700; }
+  #view-settings .preview-list { list-style: none; margin: 8px 0 0; padding: 0; }
+  #view-settings .preview-list li {
+    display: flex; justify-content: space-between; gap: 12px;
+    padding: 6px 0; border-top: 1px solid var(--orca-border);
+  }
+  #view-settings .preview-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #view-settings .preview-weight { flex-shrink: 0; color: #e0a030; }
+  #view-settings .preview-note { color: var(--orca-muted); }
+  #view-settings .preview-list:not(:empty) + .preview-note:not(:empty) { margin-top: 6px; }
+  @media (max-width: 900px) {
+    #view-settings .srow-body { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  }

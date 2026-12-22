@@ -1,0 +1,424 @@
+# Spoolio - filament management for OrcaSlicer
+# Copyright (c) 2026 Dan J Moore
+# Licensed under the PolyForm Shield License 1.0.0, see LICENSE.
+
+import json
+import re
+
+from .core import _cells, _nsz, _spool_cache, cfg, cfg_edit, log
+from .keys import DEC_RX, NZ_ORDER, PRESET_RESERVED_KEYS
+
+OS_KEY = "orca_settings"
+DRY_AT, DRY_EVERY = "last_dried", "dry_days"
+FS_SKIP = {"compatible_prints", "compatible_prints_condition", "filament_extruder_variant", "filament_self_index",
+           "filament_ids", "filament_id", "setting_id", "base_id", "filament_settings_id", "inherits"}
+FS_NAMES = {"nozzle_temperature": "Nozzle Temperature", "nozzle_temperature_initial_layer": "First Layer Nozzle Temperature",
+            "fan_max_speed": "Max Fan Speed", "fan_min_speed": "Min Fan Speed", "overhang_fan_speed": "Overhang Fan Speed",
+            "close_fan_the_first_x_layers": "No Fan for the First Layers", "slow_down_layer_time": "Slow Down Layer Time",
+            "filament_start_gcode": "Filament Start G-code", "filament_end_gcode": "Filament End G-code",
+            "hot_plate_temp": "Bed Temperature (Smooth PEI)", "textured_plate_temp": "Bed Temperature (Textured PEI)",
+            "cool_plate_temp": "Bed Temperature (Cool Plate)", "eng_plate_temp": "Bed Temperature (Engineering Plate)",
+            "default_filament_colour": "Colour", "filament_density": "Density", "filament_cost": "Cost",
+            "filament_diameter": "Diameter", "filament_flow_ratio": "Flow Ratio", "pressure_advance": "Pressure Advance",
+            "filament_max_volumetric_speed": "Max Volumetric Speed", "filament_retraction_length": "Retraction Length",
+            "filament_retraction_speed": "Retraction Speed", "temperature_vitrification": "Softening Temperature"}
+_fs: dict = {"pend": {}}
+
+
+def fs_label(k: str) -> str:
+    return FS_NAMES.get(k) or " ".join(w.capitalize() for w in k.split("_")).replace("Gcode", "G-code")
+
+
+def fs_show(v: object) -> str:
+    """An OrcaSlicer setting value, short enough for one line."""
+    t = str(v if v is not None else "")
+    if t.startswith('"') and t.endswith('"') and len(t) > 1:
+        t = t[1:-1].replace("\\n", "\n").replace('\\"', '"')
+    if "\n" in t:
+        n = len([x for x in t.split("\n") if x.strip()])
+        return f"{n} line" + ("" if n == 1 else "s")
+    return t if len(t) <= 40 else t[:37] + "..."
+
+
+def _os(ex: object) -> dict:
+    """The OrcaSlicer settings Spoolio keeps in Spoolman: {"*" or printer name: {key: serialized value}}."""
+    v = _dec(ex.get(OS_KEY) if isinstance(ex, dict) else None)
+    if not isinstance(v, dict):
+        return {}
+    return {str(sc)[:40]: {str(k): x for k, x in m.items() if isinstance(x, str)}
+            for sc, m in v.items() if isinstance(m, dict)}
+
+
+def _os_of(sp: dict, per: str, c: dict | None = None) -> dict:
+    fx, sx = (sp.get("filament") or {}).get("extra"), sp.get("extra")
+    f, s = (_os(fx), _os(sx) if per == "spool" else {}) if not c or c["sync"]["on"] else ({}, {})
+    if c and (lk := _tleg(c)):
+        f = _tover(f, _tmap(fx, lk))
+        if per == "spool":
+            s = _tover(s, _tmap(sx, lk))
+    if per != "spool":
+        return f
+    return {sc: {**f.get(sc, {}), **s.get(sc, {})} for sc in set(f) | set(s)}
+
+
+NZ_SC = re.compile(r"^(?:(.*?)[\s@(]+)?(\d+\.\d+|\d+(?=\s*mm))\s*(?:mm)?\s*(?:nozzle)?\)?$", re.I)
+
+
+def _osc(sc: str) -> tuple[str, str]:
+    """A nozzle scope as (printer or "", size): "0.2", "0.2mm", "Ender 0.2mm", "Ender@0.2mm"."""
+    m = NZ_SC.match(sc.strip())
+    return ((m.group(1) or "").strip().casefold(), f"{float(m.group(2)):g}") if m else ("", "")
+
+
+NZ_LONG = sorted(NZ_ORDER, key=len, reverse=True)
+
+
+def _otype(sc: str) -> tuple[str, str]:
+    """ "H2C 0.6mm High Flow" -> ("H2C 0.6mm", "High Flow")."""
+    s = sc.strip()
+    for t in NZ_LONG:
+        if s.casefold().endswith(t.casefold()):
+            rest = s[:-len(t)]
+            if not rest or rest[-1] in " @(-":
+                return rest.strip(" @(-"), t
+    return s, ""
+
+
+def _ohit(sc: str, pns: set, size: str, vnt: list) -> tuple[int, str] | None:
+    """How specific a scope is for one preset, or None when it doesn't reach it.
+    Nozzle size counts most, then printer, then nozzle type: 7 = printer, size and type ... 0 = "*"."""
+    s = sc.strip()
+    if s == "*":
+        return 0, ""
+    if s.casefold() in pns:
+        return 2, ""
+    rest, t = _otype(s)
+    if t and (len(vnt) < 2 or t.casefold() not in {x.casefold() for x in vnt}):
+        return None
+    r = 1 if t else 0
+    if not rest:
+        return (r, t) if t else None
+    if rest.casefold() in pns:
+        return r + 2, t
+    pn, sz = _osc(rest)
+    if not sz or sz != size or (pn and pn not in pns):
+        return None
+    return r + 4 + (2 if pn else 0), t
+
+
+def _oscope(printer: str = "", size: str = "", typ: str = "") -> str:
+    return " ".join(x for x in (printer, f"{size}mm" if size else "", typ) if x) or "*"
+
+
+def _os_hits(m: dict, pns: set, size: str, vnt: list | None = None) -> list[tuple[int, str, str]]:
+    """The scopes that reach one preset, weakest first."""
+    out = []
+    for sc in m:
+        h = _ohit(sc, pns, size, vnt or [])
+        if h:
+            out.append((h[0], sc, h[1]))
+    return sorted(out)
+
+
+def _os_sizes(m: dict, pns: set) -> set:
+    """Nozzle sizes with their own values for this printer."""
+    out = set()
+    for sc in m:
+        if sc != "*" and m[sc] and sc.strip().casefold() not in pns:
+            pn, sz = _osc(_otype(sc)[0])
+            if sz and (not pn or pn in pns):
+                out.add(sz)
+    return out
+
+
+def _os_res(m: dict, pns: set, size: str, vnt: list | None = None, base: str = "") -> dict:
+    """{key: (scope, value)} for one preset. A nozzle type scope sets only that nozzle's cell of the value."""
+    hits = _os_hits(m, pns, size, vnt)
+    out = {}
+    for k in {k for _, sc, _ in hits for k in m[sc]}:
+        hk = [(r, sc, t) for r, sc, t in hits if k in m[sc]]
+        if not any(t for _, _, t in hk):
+            out[k] = (hk[-1][1], m[hk[-1][1]][k])
+            continue
+        vs = vnt or ["Standard"]
+        bc = _cells(_bval(base, k)) if base else []
+        cells, used = [], []
+        for i, n in enumerate(vs):
+            c = [(r, sc) for r, sc, t in hk if not t or t.casefold() == n.casefold()]
+            if c:
+                sc = c[-1][1]
+                v = _cells(m[sc][k])
+                cells.append(v[i] if len(v) == len(vs) else v[0])
+                used.append(sc)
+            elif i < len(bc) and bc[i]:
+                cells.append(bc[i])
+            elif bc and bc[0]:
+                cells.append(bc[0])
+            else:
+                cells = []
+                break
+        if cells:
+            out[k] = (used[0] if len(set(used)) == 1 and len(used) == len(vs) else "by nozzle", ",".join(cells))
+        else:
+            plain = [(r, sc) for r, sc, t in hk if not t]
+            if plain:
+                out[k] = (plain[-1][1], m[plain[-1][1]][k])
+    return out
+
+
+def _apply_os(d: dict, m: dict, pns: set, size: str, base: str, own: set, vnt: list | None = None) -> dict:
+    """Settings saved from OrcaSlicer, the most specific scope winning."""
+    out: dict = {}
+    for k, (sc, v) in _os_res(m, pns, size, vnt, base).items():
+        if k in own or k in FS_SKIP or k in PRESET_RESERVED_KEYS:
+            continue
+        b = _orca_base(base, k)
+        if b is None:
+            continue
+        if not _orca_fits(b, [x.strip() for x in re.split(r"[,;]", v.replace('"', "")) if x.strip()] or [v], k):
+            log.warning("OrcaSlicer setting %s from Spoolman skipped: %r doesn't suit it", k, v)
+            continue
+        d[k] = v
+        out[k] = (sc, v)
+    if "1" in _cells((out.get("enable_pressure_advance") or ("", ""))[1]):
+        d["enable_pressure_advance"] = "1"
+    return out
+
+
+def fs_list(per: str) -> list[dict]:
+    """Filaments (or spools) with OrcaSlicer settings stored in Spoolman."""
+    url = cfg().get("spoolman_url", "")
+    own = _tleg_keys(parse_presets(cfg().get("presets")))
+    if _spool_cache["url"] != url or not url:
+        return []
+    out, seen = [], set()
+    for sp in _spool_cache["spools"]:
+        if not isinstance(sp, dict) or sp.get("archived") or not isinstance(sp.get("filament"), dict):
+            continue
+        f = sp["filament"]
+        for ent, h in (("filament", f),) + ((("spool", sp),) if per == "spool" else ()):
+            m = _os(h.get("extra"))
+            if not any(m.values()) or (ent, h.get("id")) in seen:
+                continue
+            seen.add((ent, h.get("id")))
+            nm = " ".join(x for x in ((f.get("vendor") or {}).get("name"), f.get("name") or f.get("material")) if x) or "Filament"
+            out.append({"ent": ent, "id": h.get("id"), "c": _first_hex(f), "name": f"Spool #{sp.get('id')} · {nm}" if ent == "spool" else nm,
+                        "rows": [{"sc": sc, "k": k, "label": fs_label(k), "v": fs_show(v), "own": k in own}
+                                 for sc in sorted(m, key=lambda x: (x != "*", x)) for k, v in sorted(m[sc].items())]})
+    return out
+
+
+def fs_scan() -> list[dict]:
+    """Run on OrcaSlicer's own thread only: unsaved edits to the Spoolio preset open in OrcaSlicer."""
+    c = parse_presets(cfg().get("presets"))
+    api = _papi()
+    if not (c["on"] and c["sync"]["on"] and _pmap and api):
+        return []
+    fc = api[0].filaments
+    try:
+        ed, sel = fc.edited_preset(), fc.selected_preset()
+    except Exception as exc:
+        log.warning("Couldn't read OrcaSlicer's filament preset: %s", exc)
+        return []
+    n = ed.name
+    e = ours(n)
+    if not e or not getattr(ed, "is_dirty", True) or e["json"]["name"] in (cfg().get("fs_never") or []):
+        return []
+    own = _tleg_keys(c) | {"enable_pressure_advance"}
+    sp, f = e["spool"], e["spool"]["filament"]
+    try:
+        size = _nsz(api[0].printers.selected_preset_name()) or e["size"]
+    except Exception:
+        size = e["size"]
+    pr = e["printer"]["name"]
+    spool = c["per"] == "spool"
+    items = []
+    for k in ed.config_keys():
+        if k in own or k in FS_SKIP or k in PRESET_RESERVED_KEYS:
+            continue
+        nv, ov = ed.config_value(k), sel.config_value(k)
+        if nv is None or nv == ov:
+            continue
+        items.append({"id": f"{e['json']['name']}|{k}", "k": k, "label": fs_label(k), "new": nv, "old": ov,
+                      "nshow": fs_show(nv), "oshow": fs_show(ov), "base": (e["os"].get(k) or (None, None))[1],
+                      "preset": e["json"]["name"], "printer": pr, "size": size, "pns": e["pns"],
+                      "vnt": e.get("vnt") or [], "bp": e["json"]["inherits"],
+                      "nscope": f"{pr} {size}mm" if size else "",
+                      "ent": "spool" if spool else "filament", "eid": sp.get("id") if spool else f.get("id"), "fid": f.get("id"),
+                      "name": str(f.get("name") or f"Spool #{sp.get('id')}"), "c": _first_hex(f)})
+    return items[:40]
+
+
+def fs_check(items: list[dict]) -> dict:
+    """Marks the edits whose setting also changed in Spoolman since the last sync."""
+    c = parse_presets(cfg().get("presets"))["sync"]
+    got: dict = {}
+    for x in items:
+        key = (x["ent"], x["eid"])
+        if key not in got:
+            got[key] = _os((sm_req("GET", f"{x['ent']}/{x['eid']}") or {}).get("extra"))
+        m = got[key]
+        cur = _os_res(m, set(x["pns"]), x["size"], x["vnt"], x["bp"]).get(x["k"], (None, None))[1]
+        x["clash"] = cur is not None and cur != x["base"] and cur != x["new"]
+        x["sm"] = cur
+        x["smshow"] = fs_show(cur) if cur is not None else ""
+    own = _fs_own(items) if parse_presets(cfg().get("presets"))["extra_map"] else {}
+    for x in items:
+        x["own"] = own.get(x["id"])
+    if c["clash"] == "spoolman":
+        items = [x for x in items if not x["clash"]]
+    elif c["clash"] == "orca":
+        for x in items:
+            x["clash"] = False
+    _fs["pend"] = {x["id"]: x for x in items}
+    return {"items": items, "auto": c["auto"], "scope": c["scope"]}
+
+
+def _own_val(new: str, ft: str):
+    """An OrcaSlicer value as the user's own Spoolman field holds it, or None when it doesn't fit."""
+    v = _unser(new)
+    if ft == "text":
+        return v[0] if len(v) == 1 else new
+    if len(v) != 1:
+        return None
+    if ft == "boolean" and v[0] in ("0", "1"):
+        return v[0] == "1"
+    if ft == "integer" and re.fullmatch(r"-?\d+", v[0]):
+        return int(v[0])
+    if ft == "float" and re.fullmatch(DEC_RX, v[0]):
+        return float(v[0])
+    return None
+
+
+def _fs_own(items: list[dict]) -> dict:
+    """{item id: [entity, id, value]} for edits a same-named field the user made in Spoolman can hold."""
+    defs = {}
+    for ent in ("spool", "filament"):
+        try:
+            defs[ent] = {f.get("key"): f.get("field_type") for f in sm_req("GET", f"field/{ent}") or [] if isinstance(f, dict)}
+        except Exception as exc:
+            log.warning("Couldn't read Spoolman's %s fields: %s", ent, exc)
+            defs[ent] = {}
+    out = {}
+    for x in items:
+        k = x["k"]
+        for ent in (("spool", "filament") if x["ent"] == "spool" else ("filament",)):
+            ft = defs[ent].get(k)
+            if not ft or k == OS_KEY:
+                continue
+            eid = x["eid"] if ent == x["ent"] else x.get("fid")
+            v = _own_val(x["new"], ft)
+            if eid and v is not None:
+                out[x["id"]] = [ent, eid, v]
+            break
+    return out
+
+
+def _fs_write(ent: str, eid, fn) -> None:
+    raw = (sm_req("GET", f"{ent}/{eid}") or {}).get("extra") or {}
+    m = _os(raw)
+    was = json.dumps(m, sort_keys=True)
+    fn(m)
+    m = {sc: x for sc, x in m.items() if x}
+    if json.dumps(m, sort_keys=True) == was:
+        return
+    _fields(ent, {OS_KEY: ("OrcaSlicer Settings", "text")})
+    sm_patch(f"{ent}/{eid}", {"extra": _extra_raw({OS_KEY: json.dumps(m, sort_keys=True) if m else ""}, raw)})
+
+
+def _fs_put(m: dict, x: dict, how: str) -> None:
+    """One edit into orca_settings, cleared from the narrower scopes that would hide it here.
+    When only some nozzle types changed, each goes in under its own nozzle type."""
+    vnt, k = x.get("vnt") or [], x["k"]
+    hits = _os_hits(m, set(x["pns"]), x["size"], vnt)
+    r = {"all": 0, "printer": 2, "nozzle": 6}[how]
+    nc, oc = _cells(x["new"]), _cells(x["old"])
+    one = [""]
+    if len(vnt) > 1 and len(nc) == len(oc) == len(vnt) and all(re.fullmatch(DEC_RX, v) for v in nc + oc):
+        ch = [i for i in range(len(vnt)) if nc[i] != oc[i]]
+        if 0 < len(ch) < len(vnt):
+            one = [vnt[i] for i in ch]
+    for t in one:
+        rt = r + (1 if t else 0)
+        for hr, sc, ht in hits:
+            if hr > rt and (how == "all" or hr & 2) and (not t or not ht or ht == t) or hr == 0 and how == "all" and x.get("own"):
+                m[sc].pop(k, None)
+        if how == "all" and x.get("own"):
+            return
+        v = nc[vnt.index(t)] if t else x["new"]
+        sc = next((s2 for hr, s2, ht in hits if hr == rt and ht == t), None) or \
+            _oscope("" if r == 0 else x["printer"], x["size"] if r == 6 else "", t)
+        m.setdefault(sc, {})[k] = v
+
+
+def fs_apply(pick: object, never: bool = False) -> dict:
+    """Saves the chosen OrcaSlicer edits to Spoolman. pick: {id: "nozzle" | "printer" | "all" | "skip"}."""
+    pick = pick if isinstance(pick, dict) else {}
+    items = [x for i, x in _fs["pend"].items() if pick.get(i) in ("printer", "all") or pick.get(i) == "nozzle" and x.get("nscope")]
+    if never:
+        names = {x["preset"] for x in _fs["pend"].values()}
+        cfg_edit(lambda s: s.update(fs_never=(list(s.get("fs_never") or []) + sorted(names))[-200:]))
+        _fs["pend"] = {}
+        return {"ok": True, "n": 0, "never": True}
+    try:
+        by: dict = {}
+        mine: dict = {}
+        for x in items:
+            by.setdefault((x["ent"], x["eid"]), []).append(x)
+            if pick[x["id"]] == "all" and x.get("own"):
+                ent, eid, v = x["own"]
+                mine.setdefault((ent, eid), {})[x["k"]] = v
+        for (ent, eid), vals in mine.items():
+            raw = (sm_req("GET", f"{ent}/{eid}") or {}).get("extra") or {}
+            sm_patch(f"{ent}/{eid}", {"extra": _extra_raw(vals, raw)})
+            log.info("Saved %s to your own Spoolman %s fields", ", ".join(sorted(vals)), ent)
+        for (ent, eid), xs in by.items():
+            def edit(m, xs=xs):
+                for x in xs:
+                    _fs_put(m, x, pick[x["id"]])
+            _fs_write(ent, eid, edit)
+    except Exception as exc:
+        log.warning("Saving OrcaSlicer settings to Spoolman failed: %s", exc)
+        return {"ok": False, "error": _sm_err(exc)}
+    _fs["pend"] = {}
+    _spool_cache["time"] = 0.0
+    log.info("Saved %d OrcaSlicer settings to Spoolman", len(items))
+    if items:
+        presets_sync(force=True)
+    return {"ok": True, "n": len(items)}
+
+
+def fs_remove(ent: object, eid: object, sc: object = None, k: object = None) -> dict:
+    """Removes one stored setting, or all of them for a filament or spool when k is empty."""
+    if ent not in ("filament", "spool") or not isinstance(eid, int):
+        return {"ok": False, "error": "Unknown filament."}
+    try:
+        def edit(m):
+            if not k:
+                m.clear()
+            else:
+                m.get(str(sc), {}).pop(str(k), None)
+        _fs_write(ent, eid, edit)
+    except Exception as exc:
+        log.warning("Removing OrcaSlicer settings from Spoolman failed: %s", exc)
+        return {"ok": False, "error": _sm_err(exc)}
+    _spool_cache["time"] = 0.0
+    presets_sync(force=True)
+    return {"ok": True}
+
+
+# Imported last, as these modules import this one too.
+from .presets import (
+    _bval,
+    _dec,
+    _orca_base,
+    _orca_fits,
+    _papi,
+    _pmap,
+    _unser,
+    ours,
+    parse_presets,
+    presets_sync,
+)
+from .spoolman import _extra_raw, _fields, _first_hex, _sm_err, sm_patch, sm_req
+from .tuning import _tleg, _tleg_keys, _tmap, _tover

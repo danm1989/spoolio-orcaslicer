@@ -1,7 +1,6 @@
 name: Release
 
-# Push a tag like v0.2.0 to open a DRAFT GitHub release with the plugin built for
-# every operating system.
+# Push a tag like v0.2.0 to open a DRAFT GitHub release with the plugin wheel.
 # Review the draft, then click "Publish release" - that is what triggers the
 # Orca Cloud publish workflow (publish-orcacloud.yml).
 
@@ -25,7 +24,7 @@ jobs:
       - name: Check the tag matches the plugin version
         run: python scripts/check_version.py "$GITHUB_REF_NAME"
 
-      - name: Build the plugin for every OS
+      - name: Build the plugin wheel
         run: python scripts/build.py
 
       - name: Take the release notes from CHANGELOG.md
@@ -57,7 +56,7 @@ jobs:
             flags+=(--prerelease)
           fi
           gh release create "$GITHUB_REF_NAME" \
-            dist/*.py \
+            dist/*.whl \
             spoolio-store-image.png \
             --draft "${flags[@]}" \
             --title "Spoolio ${GITHUB_REF_NAME}" \

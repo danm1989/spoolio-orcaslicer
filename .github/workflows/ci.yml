@@ -25,9 +25,9 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Check version numbers agree
+      - name: Check the version number
         run: python scripts/check_version.py
-      - name: Build the per-OS plugin files
+      - name: Build the plugin wheel
         run: python scripts/build.py
       - name: Check the translation files
         run: python scripts/check_lang.py

@@ -1,0 +1,2607 @@
+
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="__LOGODATA__">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  * { font-family: __FONT__; }
+  html { overscroll-behavior-x: none; }
+  body { margin: 0; padding: 12px; font-size: 13px; }
+  .header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .header .title { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+  .header img.logo { width: 52px; height: 52px; flex-shrink: 0; }
+  .header-actions { display: flex; gap: 6px; flex-shrink: 0; }
+  h2 { font-size: 20px; font-weight: 700; margin: 0; color: var(--orca-fg); }
+  #status { color: var(--orca-muted); margin-bottom: 8px; }
+  #status.error { color: #d9534f; }
+  button {
+    padding: 4px 10px; cursor: pointer;
+    border: 1px solid var(--orca-border); border-radius: 4px;
+    background: transparent; color: var(--orca-fg);
+  }
+  button:hover { border-color: var(--orca-accent); }
+  #settings-btn, #plate-recheck, #plate-dismiss, #filters-toggle {
+    padding: 7px 16px; border-radius: 6px; font-size: 13px; font-weight: 700;
+  }
+  #settings-btn, .sort-dir { background: var(--orca-accent); color: var(--orca-accent-fg); border-color: var(--orca-accent); }
+  .filters { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+  .filters input, .filters select {
+    flex: 1; min-width: 110px; padding: 4px 6px;
+    border: 1px solid var(--orca-border); border-radius: 4px;
+    background: var(--orca-bg); color: var(--orca-fg);
+  }
+  .filters select option {
+    background: var(--orca-bg); color: var(--orca-fg);
+  }
+  .sort-dir { flex: 0 0 auto; min-width: 32px; }
+  .empty { color: var(--orca-muted); padding: 12px 4px; }
+
+  .spool-card {
+    position: relative;
+    background: var(--orca-border);
+    background: color-mix(in srgb, var(--orca-fg) 5%, var(--orca-bg) 95%);
+    border: 1px solid var(--orca-border);
+    border-radius: 14px;
+    padding: 13px 14px 11px;
+    margin-bottom: 9px;
+  }
+  .spool-tag {
+    position: absolute; top: -8px; left: 14px;
+    display: flex; align-items: center; gap: 4px;
+    max-width: calc(100% - 28px);
+    padding: 2px 8px 2px 6px;
+    border-radius: 4px 9px 9px 0;
+    background: var(--orca-accent);
+    background: linear-gradient(135deg, color-mix(in srgb, var(--orca-accent) 80%, black), var(--orca-accent));
+    color: var(--orca-accent-fg);
+    font-size: 10px; font-weight: 700; letter-spacing: 0.02em;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  }
+  .spool-tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .spool-tag svg { width: 9px; height: 9px; flex-shrink: 0; }
+  .spool-body { display: flex; gap: 11px; align-items: flex-start; }
+  .spool-swatch-col {
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    flex-shrink: 0; padding-top: 1px; position: relative;
+  }
+  .spool-swatch-col .spool-rfid { position: absolute; left: 50%; top: 100%; transform: translate(-50%, -55%); z-index: 1; }
+  .spool-swatch {
+    width: 42px; height: 42px; border-radius: 50%; flex-shrink: 0;
+    border: 2px solid rgba(255, 255, 255, 0.1);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+  }
+  .spool-rfid {
+    display: flex; align-items: center; gap: 3px; flex-shrink: 0;
+    padding: 2px 5px; border-radius: 5px; color: #3a3d42;
+    background: linear-gradient(135deg, #f4f5f7 0%, #cdd1d6 35%, #8b9099 55%, #cdd1d6 75%, #f4f5f7 100%);
+    border: 1px solid rgba(0, 0, 0, 0.25);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -1px 0 rgba(0, 0, 0, 0.15), 0 1px 2px rgba(0, 0, 0, 0.25);
+  }
+  .spool-rfid span { font-size: 8px; font-weight: 800; letter-spacing: 0.04em; }
+  .spool-rfid svg { width: 11px; height: 11px; flex-shrink: 0; }
+  .spool-main { flex: 1; min-width: 0; }
+  .spool-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .spool-title {
+    font-size: 14px; font-weight: 700; color: var(--orca-fg);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .spool-weight { font-size: 13px; font-weight: 400; color: var(--orca-fg); flex-shrink: 0; display: flex; align-items: center; gap: 6px; }
+  .spool-cart {
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 2px 4px; cursor: pointer; border-radius: 5px; line-height: 0;
+    background: transparent; color: #e0a030; border: 1px solid currentColor;
+  }
+  .spool-cart:hover { background: rgba(224, 160, 48, 0.18); }
+  #list .spool-cart { margin: -2px 0; }
+  .spool-tline { display: flex; align-items: baseline; min-width: 0; }
+  .spool-tline .spool-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .spool-tline .spool-dup { flex-shrink: 0; margin-top: -3px; margin-bottom: -3px; }
+  .spool-edit {
+    flex-shrink: 0; margin-left: 8px; padding: 0; border: 0; line-height: 0; cursor: pointer;
+    background: none; color: var(--orca-muted);
+  }
+  .spool-edit:hover { background: none; color: var(--orca-accent); }
+  .spool-edit svg { width: 14px; height: 14px; }
+  #add-spool { margin-left: auto; padding: 7px 14px; border-radius: 6px; font-size: 13px; font-weight: 700; }
+  #sync-btn { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 112px; padding: 7px 14px; border-radius: 6px; font-size: 13px; font-weight: 700; }
+  #sync-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  #sync-btn.busy { opacity: .75; cursor: default; border-color: var(--orca-accent); }
+  #sync-btn.busy svg { animation: sy-spin .9s linear infinite; }
+  @keyframes sy-spin { to { transform: rotate(360deg); } }
+  .sync-note { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 10px; padding: 8px 10px 8px 12px; border: 1px solid rgba(63, 185, 80, 0.4); border-radius: 8px; background: rgba(63, 185, 80, 0.1); color: #3fb950; font-size: 12px; line-height: 1.45; animation: pc-fade .2s ease-out; }
+  .sync-note[hidden] { display: none; }
+  .sync-note.warn { border-color: rgba(210, 153, 34, 0.45); background: rgba(210, 153, 34, 0.14); color: #e0a030; }
+  .sync-note.bad { border-color: rgba(217, 83, 79, 0.45); background: rgba(217, 83, 79, 0.12); color: #e5605c; }
+  .sync-note svg { flex: none; width: 16px; height: 16px; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .sync-note span { flex: 1; min-width: 0; }
+  .sync-note button { flex: none; padding: 0 4px; border: 0; background: none; color: inherit; font-size: 15px; line-height: 1; opacity: .7; }
+  .sync-note button:hover { opacity: 1; background: none; }
+  .spool-cart svg { width: 13px; height: 13px; }
+  .spool-bar-track {
+    height: 5px; border-radius: 3px; margin: 6px 0 5px;
+    background: rgba(127, 127, 127, 0.25); overflow: hidden;
+  }
+  .spool-bar-fill { height: 100%; border-radius: 3px; transition: width .6s ease; }
+  .spool-pct { font-size: 12px; color: var(--orca-muted); }
+  .spool-weight.low .spool-pct { color: inherit; opacity: 0.8; }
+  .spool-dup {
+    margin-left: 8px; padding: 1px 8px; border-radius: 99px; vertical-align: middle;
+    border: 1px solid var(--orca-border); color: var(--orca-muted);
+    font-size: 11px; font-weight: 700;
+  }
+  .spool-subtitle {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 12px; color: var(--orca-muted); font-style: italic;
+  }
+  .sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .plate-chip {
+    flex: none; margin: 5px 0 4px; padding: 3px 11px; border-radius: 99px;
+    border: 1px solid var(--orca-accent); font-size: 11px; font-weight: 700; font-style: normal;
+    background: color-mix(in srgb, var(--orca-accent) 25%, var(--orca-bg) 75%);
+    color: color-mix(in srgb, var(--orca-accent) 55%, var(--orca-fg) 45%);
+  }
+
+  .plate { margin: 6px 0 2px; color: var(--orca-fg); }
+  .divider { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0 4px; }
+  .divider .line { flex: 1; height: 1px; min-width: 12px; background: var(--orca-border); }
+  .divider-title { font-weight: 700; color: color-mix(in srgb, var(--orca-accent) 75%, var(--orca-fg) 25%); }
+  .divider-sub { color: var(--orca-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .plate-pill { padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .plate-pill.attention { background: rgba(210, 153, 34, 0.22); color: #e0a030; }
+  .plate-pill.fine { background: rgba(63, 185, 80, 0.18); color: #3fb950; }
+  #plate-recheck { background: var(--orca-accent); color: var(--orca-accent-fg); border-color: var(--orca-accent); }
+  .plate-row { display: flex; flex-wrap: wrap; gap: 6px 11px; align-items: center; padding: 8px 15px; }
+  .plate-who { flex: 1 1 200px; min-width: 0; }
+  .plate-who .plate-name, .plate-who .plate-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .plate-rows .plate-row + .plate-row { border-top: 1px solid var(--orca-border); }
+  .plate-dot {
+    flex: none; width: 16px; height: 16px; margin: 0 13px; border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.15); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+  }
+  .plate-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .plate-meta { color: var(--orca-muted); font-size: 12px; margin-top: 1px; }
+  .plate-result { flex: 1.4 1 190px; text-align: right; min-width: 0; }
+  .plate-headline { font-weight: 700; }
+  .plate-bar { flex: 3 1 120px; position: relative; height: 8px; border-radius: 4px; background: rgba(127, 127, 127, 0.25); overflow: hidden; }
+  .plate-bar .have { position: absolute; top: 0; bottom: 0; left: 0; }
+  .plate-bar .need {
+    position: absolute; top: 0; bottom: 0; left: 0;
+    background: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.38) 0, rgba(255, 255, 255, 0.38) 3px, rgba(0, 0, 0, 0.38) 3px, rgba(0, 0, 0, 0.38) 6px);
+  }
+  .listbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .listbar #status { margin-bottom: 0; }
+  .st-ok .plate-headline { color: #3fb950; }
+  .st-barely .plate-headline, .st-mixed .plate-headline { color: #e0a030; }
+  .st-short .plate-headline { color: #d9534f; }
+  .st-unknown .plate-headline { color: var(--orca-muted); }
+
+  .group { margin-bottom: 4px; }
+  .group-card {
+    display: flex; align-items: center; gap: 10px; cursor: pointer;
+    background: var(--orca-border);
+    background: color-mix(in srgb, var(--orca-fg) 8%, var(--orca-bg) 92%);
+    border: 1px solid var(--orca-border);
+    border-radius: 10px; padding: 8px 12px; margin-bottom: 10px;
+  }
+  .group-card .arrow { width: 12px; flex-shrink: 0; color: var(--orca-muted); }
+  .group-card .group-info { flex: 1; min-width: 0; }
+  .group-card .group-name { font-weight: 700; font-size: 13px; }
+  .group-card .group-meta { color: var(--orca-muted); font-size: 11px; margin-top: 1px; }
+  .group-card .group-bar { width: 90px; flex-shrink: 0; }
+  .group-card .group-bar-track { height: 5px; border-radius: 3px; background: rgba(127, 127, 127, 0.25); overflow: hidden; }
+  .group-card .group-bar-fill { height: 100%; border-radius: 3px; }
+  .group-card .group-bar-fill.high { background: #3fb950; }
+  .group-card .group-bar-fill.mid { background: #d29922; }
+  .group-card .group-bar-fill.low { background: #d9534f; }
+  .group-items { padding-left: 4px; }
+  .group.collapsed .group-items { display: none; }
+  #list.cols-2, #list.cols-2 .group-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px; align-items: stretch; }
+  #list.cols-2 .spool-card { height: calc(100% - 10px); box-sizing: border-box; }
+  #shc { position: fixed; z-index: 1000; width: 380px; box-sizing: border-box; border-radius: 14px; overflow: hidden; pointer-events: none;
+    background: color-mix(in srgb, var(--orca-fg) 7%, var(--orca-bg) 93%); border: 1px solid color-mix(in srgb, var(--orca-fg) 11%, transparent);
+    box-shadow: 0 24px 60px -12px rgba(0,0,0,.6), 0 0 0 1px rgba(0,0,0,.25); color: var(--orca-fg); font-size: 12px; line-height: 1.4;
+    opacity: 0; transform: translateY(4px); transition: opacity .16s ease, transform .16s ease; }
+  #shc.on { opacity: 1; transform: none; }
+  #shc .m { color: color-mix(in srgb, var(--orca-fg) 55%, transparent); }
+  #shc .a { color: #e0a030; }
+  #shc .g { color: #4caf7a; }
+  #shc .sm { font-size: 11px; }
+  #shc .sb { display: flex; justify-content: space-between; gap: 8px; }
+  #shc .hd { display: flex; align-items: center; gap: 10px; padding: 13px 16px 11px; border-bottom: 1px solid color-mix(in srgb, var(--orca-fg) 8%, transparent); }
+  #shc .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--orca-fg) 18%, transparent); }
+  #shc .nm { font-weight: 650; font-size: 13.5px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #shc .pill { font-size: 10.5px; font-weight: 600; padding: 2px 9px; border-radius: 20px; white-space: nowrap; }
+  #shc .pill.g { background: rgba(76,175,122,.14); }
+  #shc .pill.a { background: rgba(224,160,48,.15); }
+  #shc .pill.m { background: color-mix(in srgb, var(--orca-fg) 8%, transparent); }
+  #shc .sec { padding: 11px 16px 0; }
+  #shc .k { font-size: 10.5px; font-weight: 600; letter-spacing: .2px; color: color-mix(in srgb, var(--orca-fg) 55%, transparent); display: flex; justify-content: space-between; gap: 8px; }
+  #shc .k b { font-weight: 600; color: var(--orca-fg); }
+  #shc svg { display: block; }
+  #shc .two { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; }
+  #shc .two > div { min-width: 0; }
+  #shc .cl { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  #shc .dn { display: flex; gap: 10px; align-items: center; margin-top: 4px; }
+  #shc .lg { display: grid; gap: 3px; flex: 1; min-width: 0; }
+  #shc .lg div { display: flex; align-items: center; gap: 6px; font-size: 11px; white-space: nowrap; }
+  #shc .lg i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+  #shc .lg span:last-child { margin-left: auto; color: color-mix(in srgb, var(--orca-fg) 55%, transparent); }
+  #shc .pn { margin-top: 6px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #shc .bar { height: 7px; border-radius: 4px; background: color-mix(in srgb, var(--orca-fg) 10%, transparent); overflow: hidden; margin: 6px 0 3px; position: relative; }
+  #shc .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+  #shc .stack { display: flex; height: 9px; border-radius: 5px; overflow: hidden; margin: 7px 0 5px; gap: 2px; }
+  #shc .stack i { display: block; min-width: 3px; }
+  #shc .tl { position: relative; margin: 6px 0 0; padding-left: 15px; }
+  #shc .tl:before { content: ""; position: absolute; left: 3px; top: 7px; bottom: 7px; width: 1px; background: color-mix(in srgb, var(--orca-fg) 14%, transparent); }
+  #shc .ev { position: relative; padding: 3px 0; display: flex; gap: 8px; min-width: 0; }
+  #shc .ev:before { content: ""; position: absolute; left: -15px; top: 8px; width: 7px; height: 7px; border-radius: 50%; box-sizing: border-box; background: color-mix(in srgb, var(--orca-fg) 35%, transparent); }
+  #shc .ev.n:before { background: var(--orca-accent); }
+  #shc .ev.f:before { background: color-mix(in srgb, var(--orca-fg) 7%, var(--orca-bg) 93%); border: 1.5px solid var(--orca-accent); }
+  #shc .ev b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; flex: none; }
+  #shc .ev .d { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #shc .ev .r { margin-left: auto; white-space: nowrap; flex: none; }
+  #shc .ft { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 12px; border-top: 1px solid color-mix(in srgb, var(--orca-fg) 8%, transparent); }
+  #shc .ft > div { padding: 9px 0 11px 16px; min-width: 0; }
+  #shc .ft > div + div { border-left: 1px solid color-mix(in srgb, var(--orca-fg) 8%, transparent); padding-left: 12px; }
+  #shc .ft b { display: block; font-size: 13.5px; font-weight: 600; margin-top: 1px; white-space: nowrap; }
+  #shc .ft > div > span { font-size: 10.5px; }
+  #shc .sw { display: flex; gap: 4px; margin-top: 5px; }
+  #shc .sw i { width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--orca-fg) 18%, transparent); }
+  html.rm #shc, html.rm #shc.on { transition: none; transform: none; }
+  #list.cols-2 > .group, #list.cols-2 > .empty { grid-column: 1 / -1; }
+  #list.cols-2 .group.collapsed .group-items { display: none; }
+  @media (max-width: 640px) { #list.cols-2, #list.cols-2 .group-items { grid-template-columns: minmax(0, 1fr); } }
+  .tabs { display: inline-flex; margin: 0 0 12px; border: 1px solid var(--orca-border); border-radius: 8px; overflow: hidden; }
+  .tabs[hidden], #page-spools[hidden], #page-printer[hidden], #page-stats[hidden] { display: none; }
+  .st-bar { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; flex-wrap: wrap; }
+  .st-bar select { padding: 5px 8px; border: 1px solid var(--orca-border); border-radius: 4px; background: var(--orca-bg); color: var(--orca-fg); }
+  .st-bar select option { background: var(--orca-bg); color: var(--orca-fg); }
+  .st-note { color: var(--orca-muted); font-size: 12px; margin-left: auto; }
+  .st-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+  .st-tile, .st-card { border: 1px solid var(--orca-border); border-radius: 8px; padding: 12px 14px; background: var(--orca-border); background: color-mix(in srgb, var(--orca-fg) 5%, var(--orca-bg) 95%); min-width: 0; }
+  .st-tile span { font-size: 12px; color: var(--orca-muted); }
+  .st-tile b { display: block; font-size: 22px; font-weight: 700; margin-top: 4px; color: var(--orca-fg); }
+  .st-tile.low b, .st-tile.w b { color: #e0a030; }
+  .st-tile small { display: block; font-size: 11px; color: var(--orca-muted); margin-top: 2px; }
+  .wi { grid-column: 1 / -1; }
+  .wi-in { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+  .wi-bar { display: flex; height: 22px; border-radius: 6px; overflow: hidden; gap: 2px; margin: 4px 0 12px; }
+  .wi-bar i { display: block; }
+  .wi-leg div { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 7px 0; }
+  .wi-leg .k { width: 12px; height: 12px; border-radius: 3px; flex-shrink: 0; }
+  .wi-leg .n { flex: 1; }
+  .wi-leg .v { color: var(--orca-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .wi-note { font-size: 11px; color: var(--orca-muted); margin-top: 8px; }
+  .wi h4 { margin: 0 0 8px; font-size: 11px; letter-spacing: .06em; color: var(--orca-muted); font-weight: 700; }
+  .wi-top .st-row .v { width: 110px; }
+  .ph td.wst { color: #e0a030; }
+  .st-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+  .st-card h3 { margin: 0 0 10px; font-size: 14px; color: var(--orca-fg); }
+  .st-empty { color: var(--orca-muted); font-size: 12px; padding: 6px 0; }
+  .st-row { display: flex; align-items: center; gap: 10px; font-size: 13px; margin: 7px 0; }
+  .st-row .l { width: 170px; flex-shrink: 1; min-width: 60px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .st-row .t { flex: 1; height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--orca-fg) 10%, transparent); overflow: hidden; }
+  .st-row .t i { display: block; height: 100%; background: var(--orca-accent); border-radius: 5px; }
+  .st-row .t i.red { background: #d9534f; }
+  .st-row .v { width: 70px; text-align: right; color: var(--orca-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .st-sw { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--orca-border); flex-shrink: 0; }
+  .st-weeks { display: flex; align-items: flex-end; gap: 8px; height: 150px; padding-top: 6px; }
+  .st-weeks > div { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; font-size: 11px; color: var(--orca-muted); gap: 4px; white-space: nowrap; min-width: 0; }
+  .st-weeks em { font-style: normal; color: var(--orca-fg); }
+  .st-weeks .stk { display: flex; flex-direction: column; width: 100%; gap: 2px; border-radius: 4px 4px 0 0; overflow: hidden; }
+  .st-weeks .stk i { display: block; min-height: 3px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); }
+  .st-weeks .stk.now { opacity: .6; }
+  .st-wk-note { font-size: 11px; color: var(--orca-muted); margin-top: 8px; }
+  .st-donut { display: flex; align-items: center; gap: 22px; }
+  .st-donut svg { width: 150px; height: 150px; flex-shrink: 0; }
+  .st-donut .c1 { font-size: 6.5px; font-weight: 700; fill: var(--orca-fg); }
+  .st-donut .c2 { font-size: 3.6px; fill: var(--orca-muted); }
+  .st-leg { flex: 1; font-size: 13px; min-width: 0; }
+  .st-leg div { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+  .st-leg .k { width: 12px; height: 12px; border-radius: 3px; flex-shrink: 0; }
+  .st-leg .n { flex: 1; }
+  .st-leg .v { color: var(--orca-muted); font-variant-numeric: tabular-nums; }
+  .ph { grid-column: 1 / -1; }
+  .ph-h { display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; }
+  .ph-h h3 { margin: 0; }
+  .ph-h .sum { color: var(--orca-muted); font-size: 12px; flex: 1; }
+  .ph-h .chev { color: var(--orca-muted); transition: transform .15s; }
+  .ph.open .chev { transform: rotate(180deg); }
+  .ph-b { margin-top: 10px; overflow-x: auto; }
+  .ph:not(.open) .ph-b { display: none; }
+  .ph table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .ph th { text-align: left; font-weight: 600; font-size: 12px; color: var(--orca-muted); padding: 0 10px 8px; border-bottom: 1px solid var(--orca-border); }
+  .ph td { padding: 9px 10px; border-bottom: 1px solid var(--orca-border); vertical-align: middle; }
+  .ph tr:last-child td { border-bottom: 0; }
+  .ph th.r, .ph td.r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ph td.d { color: var(--orca-muted); white-space: nowrap; }
+  .ph .nm { font-weight: 600; }
+  .ph .pr { color: var(--orca-muted); font-size: 12px; }
+  .ph .mats { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ph .m { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px 2px 4px; border-radius: 99px; background: color-mix(in srgb, var(--orca-fg) 8%, transparent); font-size: 12px; white-space: nowrap; }
+  .ph .m i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--orca-border); }
+  .ph .fail { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 99px; background: rgba(217, 83, 79, .18); color: #ff8a85; margin-left: 6px; }
+  .ph .cal { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 99px; background: rgba(126, 140, 224, .2); color: #a9b3f0; margin-left: 6px; }
+  .ph .more { display: block; margin: 10px auto 0; }
+  @media (max-width: 760px) { .st-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .st-grid, .wi-in { grid-template-columns: minmax(0, 1fr); } }
+  .tabs button { background: transparent; color: var(--orca-fg); border: 0; border-right: 1px solid var(--orca-border); border-radius: 0; padding: 7px 20px; font-weight: 600; cursor: pointer; }
+  .tabs button:last-child { border-right: 0; }
+  .tabs button.on { background: var(--orca-accent); color: var(--orca-accent-fg); }
+  #tab-dot { display: inline-block; width: 8px; height: 8px; margin-left: 7px; border-radius: 50%; background: #e0a030; }
+  #tab-dot[hidden] { display: none; }
+  .ams { margin: 0 0 14px; border: 1px solid var(--orca-border); border-radius: 10px; background: color-mix(in srgb, var(--orca-fg) 4%, var(--orca-bg) 96%); }
+  .ams-h { color: var(--orca-fg); display: flex; align-items: baseline; gap: 10px; padding: 10px 14px; font-weight: 700; }
+  .ams-h .sub { font-weight: 400; color: var(--orca-muted); font-size: 12px; }
+  .ams-body { padding: 2px 14px 14px; }
+  .ams-unit { display: flex; align-items: center; margin-top: 12px; font-size: 12px; color: var(--orca-muted); }
+  .ams-h { flex-wrap: wrap; }
+  .ams-h .bar { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+  .sbtn { background: transparent; color: var(--orca-fg); border: 1px solid var(--orca-border); border-radius: 6px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .sbtn:hover { border-color: var(--orca-accent); }
+  .sbtn.armed { border-color: #d9534f; color: #d9534f; }
+  .sbtn.ghost { border-color: transparent; font-weight: 400; color: var(--orca-muted); }
+  .ams-unit .sbtn { margin-left: auto; }
+  .pname { background: transparent; border: 0; padding: 0; color: var(--orca-fg); font: inherit; font-weight: 700; cursor: pointer; }
+  .pname-in { background: var(--orca-bg); color: var(--orca-fg); border: 1px solid var(--orca-accent); border-radius: 6px; padding: 3px 8px; font: inherit; font-weight: 700; width: 180px; }
+  .addp { margin-top: 2px; }
+  .ams-assign { cursor: pointer; opacity: 1; }
+  .ams-assign:hover { border-color: var(--orca-accent); }
+  .ams-x { position: absolute; top: -10px; right: 34px; z-index: 3; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: #555a5f; color: #fff; font-size: 10px; line-height: 18px; text-align: center; cursor: pointer; }
+  .ams-x:hover { background: #d9534f; }
+  .picker { position: absolute; z-index: 20; top: 100%; left: 0; margin-top: 6px; width: min(340px, 90vw); background: var(--orca-bg); border: 1px solid var(--orca-border); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); padding: 10px; }
+  .ams-cell:nth-child(4n) .picker { left: auto; right: 0; }
+  .picker input { width: 100%; box-sizing: border-box; margin-bottom: 6px; background: var(--orca-bg); color: var(--orca-fg); border: 1px solid var(--orca-border); border-radius: 6px; padding: 8px 10px; font: inherit; font-size: 13px; }
+  .picker input:focus { outline: none; border-color: var(--orca-accent); }
+  .pick-list { max-height: 280px; overflow-y: auto; }
+  .pi { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 6px; color: var(--orca-fg); font-size: 13px; cursor: pointer; }
+  .pi:hover { background: color-mix(in srgb, var(--orca-accent) 35%, transparent); }
+  .pi .d { width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.25); flex: none; }
+  .pi .m { margin-left: auto; color: var(--orca-muted); font-size: 12px; white-space: nowrap; }
+  .pi small { display: block; color: var(--orca-muted); font-size: 11px; }
+  .pnote { padding: 8px; font-size: 12px; color: var(--orca-muted); }
+  .ams-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px 10px; margin-top: 20px; }
+  .ams-cell { position: relative; display: flex; }
+  .ams-cell.col { flex-direction: column; }
+  .cfs-said { display: flex; align-items: center; gap: 6px; padding: 5px 4px 0; font-size: 11px; color: var(--orca-muted); }
+  .cfs-said .d { width: 9px; height: 9px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
+  .cfs-said.off { color: #e0a040; }
+  .ams-cell .spool-card { flex: 1; margin: 0; box-sizing: border-box; min-width: 0; }
+  .ams-n { position: absolute; top: -10px; right: 10px; z-index: 2; min-width: 18px; height: 18px; line-height: 18px; text-align: center; border-radius: 9px; background: var(--orca-accent); color: var(--orca-accent-fg); font-size: 11px; font-weight: 800; }
+  .ams-empty { border-style: dashed; opacity: 0.7; }
+  .ams-dash { background: transparent !important; border: 2px dashed var(--orca-border) !important; box-shadow: none !important; }
+  .ams-note { margin-top: 12px; font-size: 12px; color: var(--orca-muted); }
+  .ams-note.heads { color: var(--orca-fg); }
+  .ams-note.heads .sbtn { margin-left: 8px; }
+  .plate.on-printer > .divider:last-child { display: none; }
+  .live-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: #3fb950; }
+  .live-dot.stale { background: #e0a030; }
+  .live-dot:not(.stale) { animation: live-pulse 2s ease-out infinite; }
+  @keyframes live-pulse { 0% { box-shadow: 0 0 0 0 rgba(63, 185, 80, .55); } 70%, 100% { box-shadow: 0 0 0 6px rgba(63, 185, 80, 0); } }
+  .usage { margin: 0 0 14px; border: 1px solid var(--orca-border); border-radius: 10px; background: color-mix(in srgb, var(--orca-fg) 4%, var(--orca-bg) 96%); }
+  .usage-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px; color: var(--orca-fg); }
+  .usage-bar b { font-weight: 700; }
+  .usage-bar .sub { color: var(--orca-muted); font-size: 12px; margin-right: auto; }
+  .usage select, .u-spool select { background: var(--orca-bg); color: var(--orca-fg); border: 1px solid var(--orca-border); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 13px; max-width: 100%; }
+  .u-card { border: 1px solid var(--orca-border); border-radius: 14px; background: color-mix(in srgb, var(--orca-fg) 5%, var(--orca-bg) 95%); padding: 12px 14px; }
+  .u-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--orca-fg); margin-bottom: 6px; }
+  .u-h .sub { color: var(--orca-muted); font-size: 12px; margin-right: auto; }
+  .u-h .u-chip { margin-left: 0; }
+  .u-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 0; color: var(--orca-fg); }
+  .u-row .d { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.15); flex: none; }
+  .u-slot { color: var(--orca-muted); min-width: 110px; }
+  .u-spool { flex: 1 1 220px; min-width: 0; }
+  .u-g { width: 74px; background: var(--orca-bg); color: var(--orca-fg); border: 1px solid var(--orca-border); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 13px; }
+  .u-chip { margin-left: 8px; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: rgba(63, 185, 80, 0.18); color: #3fb950; }
+  .u-chip.warn { background: rgba(210, 153, 34, 0.22); color: #e0a030; }
+  .u-chip.off { background: color-mix(in srgb, var(--orca-fg) 12%, transparent); color: var(--orca-muted); }
+  .u-err { flex-basis: 100%; color: #d9534f; font-size: 12px; }
+  .u-amt { color: var(--orca-muted); white-space: nowrap; }
+  .u-card.undone .u-row { color: var(--orca-muted); }
+  .u-card.undone .u-spool, .u-card.undone .u-amt { text-decoration: line-through; }
+  .rb-h { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--orca-border); color: var(--orca-fg); cursor: pointer; user-select: none; }
+  .rb-h .arrow { width: 12px; color: var(--orca-muted); }
+  .rb-h .sub { color: var(--orca-muted); font-size: 12px; margin-right: auto; }
+  .rb-h .u-chip { margin-left: 0; }
+  .rb-list { display: flex; flex-direction: column; gap: 10px; padding: 0 14px 14px; }
+  .rb-mask { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.55); }
+  .rb-pop { width: min(460px, 100%); box-sizing: border-box; background: var(--orca-bg); border: 1px solid var(--orca-border); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); padding: 16px; color: var(--orca-fg); font-size: 13px; }
+  .rb-pop b.t { display: block; font-size: 15px; margin-bottom: 6px; }
+  .rb-pop .sub { color: var(--orca-muted); font-size: 12px; }
+  .rb-tbl { margin: 12px 0; border: 1px solid var(--orca-border); border-radius: 8px; }
+  .rb-sp { padding: 8px 12px; }
+  .rb-sp + .rb-sp { border-top: 1px solid var(--orca-border); }
+  .rb-sp .n { display: flex; align-items: center; gap: 8px; font-weight: 700; margin-bottom: 4px; }
+  .rb-sp .d { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.15); flex: none; }
+  .rb-sp .w { display: flex; gap: 6px; color: var(--orca-muted); font-size: 12px; padding-left: 22px; }
+  .rb-sp .w b { color: #3fb950; }
+  .rb-mask.dnt-in { animation: pc-fade .18s ease-out; }
+  .rb-mask.dnt-in .rb-pop { animation: pc-pop .22s ease-out; }
+  .dnt-warn .dnt-in { animation: pc-fade .2s ease-out; }
+  @media (prefers-reduced-motion: reduce) { .dnt-in, .dnt-in .rb-pop { animation: none !important; } }
+  .dnt-opt { display: flex; gap: 10px; align-items: center; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--orca-border); border-radius: 8px; cursor: pointer; }
+  .dnt-opt.on { border-color: var(--orca-accent); background: color-mix(in srgb, var(--orca-accent) 10%, transparent); }
+  .dnt-opt input { margin: 0; accent-color: var(--orca-accent); }
+  .dnt-opt b { display: block; }
+  .dnt-warn { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; padding: 10px 12px; border: 1px solid rgba(210, 153, 34, 0.45); border-radius: 8px; background: rgba(210, 153, 34, 0.14); color: #e0a030; font-size: 12px; line-height: 1.45; }
+  .dnt-warn svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .dnt-note { flex-basis: 100%; color: var(--orca-muted); font-size: 12px; margin-top: -4px; }
+  .preset-warn { margin: 0 0 12px; align-items: center; }
+  .preset-warn[hidden] { display: none; }
+  .preset-warn .pw-txt { flex: 1; min-width: 0; }
+  .preset-warn .pw-acts { display: flex; gap: 6px; flex: none; }
+  .spool-card.spool-warn { border-color: #e0a030 !important; box-shadow: 0 0 0 1px rgba(224, 160, 48, 0.45); }
+  .spool-card.spool-warn .spool-tag { left: 22px; }
+  .spool-warn-badge {
+    position: absolute; top: -8px; left: -6px; z-index: 3;
+    display: flex; align-items: center; justify-content: center;
+    width: 20px; height: 20px; pointer-events: auto;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
+  }
+  .spool-warn-badge svg { width: 20px; height: 20px; display: block; }
+  .ph .nb { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 99px; background: rgba(210, 153, 34, 0.22); color: #e0a030; margin-left: 6px; }
+  .rb-bar { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  #usage-slot:empty, #progress-slot:empty { display: none; }
+  #usage-slot { margin-top: 14px; }
+  .prog { margin: 0 0 14px; border: 1px solid var(--orca-border); border-radius: 10px; background: color-mix(in srgb, var(--orca-fg) 4%, var(--orca-bg) 96%); font-size: 11px; }
+  .prog b, .pj-name { font-size: 13px; }
+  .prog-h { display: flex; align-items: baseline; gap: 10px; padding: 10px 14px 0; color: var(--orca-fg); }
+  .prog-h .sub, .pj-idle .sub { color: var(--orca-muted); }
+  .pj { padding: 12px 14px 13px; color: var(--orca-fg); }
+  .pj + .pj, .pj + .pj-idle, .pj-idle + .pj-idle { border-top: 1px solid var(--orca-border); }
+  .pj-top { display: flex; align-items: center; gap: 10px; }
+  .pj-name { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pj-who { color: var(--orca-muted); white-space: nowrap; }
+  .pj-chip { font-weight: 700; padding: 2px 8px; border-radius: 99px; white-space: nowrap; background: color-mix(in srgb, var(--orca-accent) 22%, transparent); color: #3cc9b9; }
+  .pj-chip.warn { background: rgba(210, 153, 34, 0.22); color: #e0a030; }
+  .pj-chip.ok { background: rgba(63, 185, 80, 0.18); color: #3fb950; }
+  .pj-chip.bad { background: rgba(217, 83, 79, 0.2); color: #e5605c; }
+  .pj-chip.idle { background: rgba(127, 127, 127, 0.2); color: var(--orca-muted); }
+  .pj-pct { margin-left: auto; font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .pj-track { height: 10px; margin: 9px 0 8px; border-radius: 5px; background: rgba(127, 127, 127, 0.25); overflow: hidden; }
+  .pj-fill { height: 100%; border-radius: 5px; background: var(--orca-accent); transition: width .9s ease; }
+  .pj-fill.run { background: linear-gradient(90deg, var(--orca-accent) 0 40%, color-mix(in srgb, var(--orca-accent) 35%, #fff) 50%, var(--orca-accent) 60% 100%); background-size: 250% 100%; animation: pj-run 4.8s linear infinite; }
+  @keyframes pj-run { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+  .pj-fill.warn { background: #d29922; }
+  .pj-fill.ok { background: #3fb950; }
+  .pj-fill.bad { background: #d9534f; }
+  .pj-fill.prep { width: 30% !important; background: repeating-linear-gradient(-45deg, var(--orca-accent) 0 8px, color-mix(in srgb, var(--orca-accent) 55%, transparent) 8px 16px); animation: pj-prep 1.6s linear infinite; }
+  @keyframes pj-prep { from { margin-left: -30%; } to { margin-left: 100%; } }
+  .pj-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--orca-muted); }
+  .pj-meta b { color: var(--orca-fg); font-weight: 600; font-size: 11px; }
+  .pj-slot { display: inline-flex; align-items: center; gap: 6px; }
+  .pj-slot .d { width: 10px; height: 10px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.18); }
+  .pj-idle { display: flex; align-items: center; gap: 10px; padding: 10px 14px; color: var(--orca-fg); }
+  .pj-idle .pj-who { margin-left: auto; }
+  .ams-unit .ubar { display: flex; gap: 8px; margin-left: auto; }
+  .ams-unit .ubar .sbtn { margin-left: 0; }
+  .ams-unit .usub { margin-left: 8px; }
+  .lseg { flex-basis: 100%; display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--orca-muted); }
+  .kseg { display: inline-flex; border: 1px solid var(--orca-border); border-radius: 7px; overflow: hidden; }
+  .kseg button { background: transparent; color: var(--orca-fg); border: 0; padding: 6px 12px; font: inherit; font-size: 12px; cursor: pointer; }
+  .kseg button + button { border-left: 1px solid var(--orca-border); }
+  .kseg button.on { background: var(--orca-accent); color: var(--orca-accent-fg); font-weight: 700; }
+  .kchip { margin-left: 8px; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: rgba(88, 166, 255, 0.18); color: #79b8ff; white-space: nowrap; }
+  .ktest { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; font-size: 12px; }
+  .ktest:empty { display: none; }
+  .ktest .ok { color: #3fb950; font-weight: 800; }
+  .ktest .bad { color: #e5605c; font-weight: 800; }
+  .ams-cell.active .spool-card { border-color: var(--orca-accent) !important; box-shadow: 0 0 0 1px var(--orca-accent); }
+  .linkform { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; padding: 12px 14px; border-bottom: 1px solid var(--orca-border); }
+  .linkform label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 180px; font-size: 12px; color: var(--orca-muted); }
+  .linkform input { background: var(--orca-bg); color: var(--orca-fg); border: 1px solid var(--orca-border); border-radius: 6px; padding: 8px 10px; font: inherit; font-size: 13px; }
+  .linkform input:focus { outline: none; border-color: var(--orca-accent); }
+  .linkform .bar { display: flex; gap: 8px; }
+  .sbtn.primary, .sbtn.primary:hover { background: var(--orca-accent); color: var(--orca-accent-fg); border-color: var(--orca-accent); }
+  @media (max-width: 760px) { .ams-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+  <!--header--><div class="header">
+    <div class="title">__LOGO__<h2>__PLUGIN_NAME__</h2></div>
+    <div class="header-actions">
+      <button id="settings-btn" title="Settings &amp; about">Settings</button>
+    </div>
+  </div><!--/header-->
+  <div id="tabs" class="tabs">
+    <button data-tab="spools" class="on" title="Spools"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg><span class="lb">Spools</span><span id="tab-count" class="cnt" hidden></span></button>
+    <button data-tab="printer" id="tab-printer" title="Printer"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M9 12h6v4H9z"/></svg><span class="lb">Printer</span><span id="tab-dot" hidden></span></button>
+    <button data-tab="stats" id="tab-stats" hidden title="Stats"><svg viewBox="0 0 24 24"><path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/></svg><span class="lb">Stats</span></button>
+    <button data-tab="appearance" class="nav-set" title="Appearance"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7.5" r="1"/><circle cx="14.5" cy="7.5" r="1"/></svg><span class="lb">Appearance</span></button>
+    <button data-tab="settings" class="nav-set" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span class="lb">Settings</span></button>
+  </div>
+  <div id="sync-note" class="sync-note" hidden><svg viewBox="0 0 24 24"></svg><span></span><button type="button" title="Hide">×</button></div>
+  <div id="page-spools">
+  <div class="listbar">
+    <div id="status">Loading...</div>
+    <button id="add-spool" title="Add a Spool to Spoolman" hidden>+ Add Spool</button>
+    <button id="filters-toggle" aria-expanded="false">Filters &#9662;</button>
+  </div>
+  <div id="filters-panel" hidden>
+  <div class="filters">
+    <input id="search" type="text" placeholder="Filter by name...">
+    <select id="material-filter"><option value="">All Materials</option></select>
+    <select id="vendor-filter"><option value="">All Manufacturers</option></select>
+  </div>
+  <div class="filters">
+    <select id="group-key">
+      <option value="none">Group: None</option>
+      <option value="location">Group: Location</option>
+      <option value="material">Group: Material</option>
+      <option value="vendor">Group: Manufacturer</option>
+    </select>
+    <select id="sort-key">
+      <option value="name">Sort: Name</option>
+      <option value="material">Sort: Material</option>
+      <option value="vendor">Sort: Manufacturer</option>
+      <option value="remaining" selected>Sort: Remaining Weight</option>
+      <option value="used">Sort: Used Weight</option>
+      <option value="first_used">Sort: First Used</option>
+      <option value="last_used">Sort: Last Used</option>
+      <option value="plate" disabled>Sort: On This Plate</option>
+    </select>
+    <button class="sort-dir" id="sort-dir" title="Toggle ascending/descending">&#9650;</button>
+  </div>
+  </div>
+
+  <div id="preset-warn" class="dnt-warn preset-warn" hidden>
+    <svg viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+    <span class="pw-txt" id="pw-txt"></span>
+    <div class="pw-acts"><button type="button" class="sbtn" id="pw-open">Open Spoolman</button><button type="button" class="sbtn ghost" id="pw-dim">Dismiss</button></div>
+  </div>
+
+  <div id="plate" class="plate" hidden>
+    <div class="divider">
+      <span class="line"></span>
+      <span class="divider-title">⚖️ This Plate</span>
+      <span class="divider-sub" id="plate-sub"></span>
+      <span class="line"></span>
+      <span class="plate-pill" id="plate-pill"></span>
+      <button id="plate-recheck" title="Check again against your spool source">Re-check</button>
+      <button id="plate-dismiss" title="Hide until the next slice">Dismiss</button>
+    </div>
+    <div class="plate-rows" id="plate-rows"></div>
+    <div class="divider"><span class="line"></span><span class="divider-title">All Spools</span><span class="line"></span></div>
+  </div>
+
+  <div id="list"></div>
+  </div>
+  <div id="page-printer" hidden>
+    <div id="progress-slot"></div>
+    <div id="ams-list"></div>
+    <div id="plate-slot"></div>
+    <div id="usage-slot"></div>
+  </div>
+  <div id="page-stats" hidden></div>
+
+  <script>
+    const statusEl = document.getElementById("status");
+    const listEl = document.getElementById("list");
+    const searchEl = document.getElementById("search");
+    const materialEl = document.getElementById("material-filter");
+    const vendorEl = document.getElementById("vendor-filter");
+    const groupKeyEl = document.getElementById("group-key");
+    const sortKeyEl = document.getElementById("sort-key");
+    const sortDirBtn = document.getElementById("sort-dir");
+    const fToggle = document.getElementById("filters-toggle");
+    const fPanel = document.getElementById("filters-panel");
+    const plateEl = document.getElementById("plate");
+    const plateList = document.getElementById("plate-rows");
+    const plateSort = sortKeyEl.querySelector('option[value="plate"]');
+
+    let allSpools = [];
+    let lowStockGrams = __LOW_STOCK_DEFAULT__;
+    let wMode = "both";
+    let cart = false;
+    let canEdit = false;
+    let units = "g";
+    let show = { mat: true, hex: true, dia: true, loc: false, hover: true };
+    let colsMode = "1";
+    function setCols() {
+      if (window.__spoolioAp) listEl.classList.toggle("cols-2", colsMode === "2" || (colsMode === "auto" && window.innerWidth >= 900));
+    }
+    window.addEventListener("resize", setCols);
+    window.__spoolioRelook = function (a) {
+      wMode = { w: "grams", pct: "percent", both: "both" }[a.wfmt] || "both";
+      units = a.units; show = a.show; colsMode = a.cols;
+      setCols();
+      if (allSpools.length) applyFilters();
+    };
+    let sortDir = "asc";
+    let plate = null;
+    let plateSlots = new Map();
+    let plateOrder = new Map();
+    let dupes = new Map();
+    let lastSort = sortKeyEl.value;
+    const tabsEl = document.getElementById("tabs");
+    const tabDot = document.getElementById("tab-dot");
+    const amsList = document.getElementById("ams-list");
+    const plateSlot = document.getElementById("plate-slot");
+    let tab = "spools";
+    let linked = [];
+    let cfg = [];
+    let showTab = true;
+    let armed = "";
+    let renaming = "";
+    let liveOn = false;
+    let usageKey = "";
+    let usage = { enabled: false, mode: "ask", prints: [] };
+    let usageEdits = {};
+    let usageBooking = false;
+    let usageUndoing = false;
+    let rbUndo = null;
+    let dnt = null;
+    let rbOpen = false;
+    try { rbOpen = localStorage.getItem("spoolio.bookings") === "1"; } catch (err) {}
+    let plateAttn = false;
+    const usageSlot = document.getElementById("usage-slot");
+    const progSlot = document.getElementById("progress-slot");
+    let progress = { on: true, finish: true, slot: true, idle: "line" };
+    let linkOpen = "";
+    let liveData = { status: "off", printers: [] };
+    let liveKey = "";
+    let picking = null;
+    const KINDS = { ams: 4, ht: 1, ext: 1, mmu: 4, tool: 1 };
+    const RANK = { ams: 0, ht: 1, ext: 2, mmu: 3, tool: 4 };
+    const GROW = { mmu: 16, tool: 8 };
+    const NET = { klipper: "Moonraker", prusalink: "PrusaLink", octoprint: "OctoPrint", creality: "Creality Print" };
+    const CFS = function (i) { return (Math.floor(i / 4) + 1) + "ABCD"[i % 4]; };
+    const sameMat = function (a, b) {
+      a = String(a).toUpperCase().replace(/[^A-Z0-9]/g, ""); b = String(b).toUpperCase().replace(/[^A-Z0-9]/g, "");
+      return a.indexOf(b) === 0 || b.indexOf(a) === 0;
+    };
+    let heads = null;
+    let tests = {};
+    try { const t = localStorage.getItem("spoolio.tab"); if (t === "printer" || t === "stats") tab = t; } catch (err) {}
+    const statsEl = document.getElementById("page-stats");
+    const statsBtn = document.getElementById("tab-stats");
+    const printerBtn = document.getElementById("tab-printer");
+    let stats = { on: true, cur: "spoolman" };
+    let stData = null;
+    let stPeriod = "30";
+    let phOpen = false;
+    let phShown = 7;
+    try { stPeriod = localStorage.getItem("spoolio.period") || "30"; phOpen = localStorage.getItem("spoolio.history") === "1"; } catch (err) {}
+    const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const ST_COLS = ["var(--orca-accent)", "#5b8def", "#e0a030", "#9b6bd6", "#4fb3a9", "#d9534f", "#888"];
+
+    function esc(v) {
+      return String(v).replace(/[&<>"]/g, function (c) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+      });
+    }
+
+    function swatchHex(v) {
+      const m = String(v || "").trim().replace(/^#/, "").match(/^[0-9a-f]{6}/i);
+      return m ? "#" + m[0] : "";
+    }
+
+    function swatchCols(f) {
+      return String(f.multi_color_hexes || "").split(",").map(swatchHex).filter(Boolean);
+    }
+
+    // One solid colour for the ring and bar; the first colour on multi-colour spools.
+    function swatchMain(f) {
+      const cs = swatchCols(f);
+      return (cs.length < 2 && swatchHex(f.color_hex)) || cs[0] || "#888";
+    }
+
+    function swatch(f) {
+      const cs = swatchCols(f);
+      if (cs.length < 2) return swatchMain(f);
+      if (f.multi_color_direction === "longitudinal") return "linear-gradient(135deg, " + cs.join(", ") + ")";
+      const step = 360 / cs.length;
+      return "conic-gradient(" + cs.map(function (c, i) {
+        return c + " " + i * step + "deg " + (i + 1) * step + "deg";
+      }).join(", ") + ")";
+    }
+
+    function cfsSize() {
+      // A Creality printer with a CFS gets a CFS unit with a slot for each one the printer reports.
+      let grew = false;
+      cfg.forEach(function (p) {
+        if (p.type !== "creality" || (liveData.links || {})[p.id] !== "live") return;
+        const lv = liveByLink(p.id);
+        const cu = lv && lv.units.find(function (x) { return x.kind === "cfs"; });
+        if (!cu || !cu.trays.length) return;
+        let u = p.units.find(function (x) { return x.kind === "mmu"; });
+        if (!u) {
+          u = { kind: "mmu", slots: [] };
+          p.units = p.units.filter(function (x) { return x.kind !== "tool" || x.slots.some(Boolean); }).concat([u]);
+        }
+        while (u.slots.length < Math.min(cu.trays.length, GROW.mmu)) { u.slots.push(null); grew = true; }
+      });
+      return grew;
+    }
+
+    function savePrinters() {
+      lastSpools = "";
+      orca.postMessage({ type: "printers", printers: cfg });
+    }
+
+    function buildPrinters() {
+      const byName = new Map();
+      allSpools.forEach(function (s) {
+        const a = s.ams;
+        if (!a || s.archived) return;
+        const name = a.printer || "Printer";
+        if (!byName.has(name)) byName.set(name, new Map());
+        const units = byName.get(name);
+        const unit = Number(a.unit);
+        const key = unit >= 128 ? "ext" : (Number.isFinite(unit) ? unit : 0);
+        if (!units.has(key)) units.set(key, new Map());
+        units.get(key).set(key === "ext" ? 0 : Number(a.slot), s);
+      });
+      linked = [...byName.entries()].map(function (e) {
+        const units = [...e[1].entries()].sort(function (x, y) {
+          return (x[0] === "ext" ? 999 : x[0]) - (y[0] === "ext" ? 999 : y[0]);
+        });
+        return { name: e[0], units: units };
+      });
+    }
+
+    function plainCard(title, sub, attrs, cls) {
+      return '<div class="spool-card ' + cls + '"' + attrs + '><div class="spool-body">' +
+        '<div class="spool-swatch-col"><div class="spool-swatch ams-dash"></div></div>' +
+        '<div class="spool-main"><div class="spool-top"><div class="spool-title">' + title + '</div></div>' +
+        '<div class="spool-bar-track"></div>' +
+        '<div class="spool-subtitle"><span class="sub-text">' + sub + '</span></div></div>' +
+        '</div></div>';
+    }
+
+    function amsCellHtml(label, s) {
+      const card = s ? spoolRowHtml(s) : plainCard("Empty", "No spool linked", "", "ams-empty");
+      return '<div class="ams-cell"><div class="ams-n">' + label + '</div>' + card + '</div>';
+    }
+
+    function syncDot() {
+      tabDot.hidden = !(plateAttn || (usage.enabled && usage.prints.some(function (p) { return p.state === "pending"; })));
+    }
+
+    function usageTime(t) {
+      return new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    }
+
+    function usageGrams(g) {
+      return (Math.round(g * 10) / 10) + " g";
+    }
+
+    function spoolOptions(row) {
+      const mat = String(row.material || "").toLowerCase();
+      const list = allSpools.filter(function (s) { return !s.archived; }).sort(function (x, y) {
+        const mx = String((x.filament || {}).material || "").toLowerCase() === mat ? 0 : 1;
+        const my = String((y.filament || {}).material || "").toLowerCase() === mat ? 0 : 1;
+        return mx - my || ((x.filament || {}).name || "").localeCompare((y.filament || {}).name || "");
+      }).slice(0, 300);
+      return '<option value="">Choose a Spool...</option>' + list.map(function (s) {
+        const f = s.filament || {};
+        const label = [(f.vendor || {}).name, f.name || "Spool " + s.id, "#" + s.id, formatWeight(s.remaining_weight)].filter(Boolean).join(" · ");
+        return '<option value="' + esc(s.id) + '">' + esc(label) + '</option>';
+      }).join("");
+    }
+
+    function usageRow(e, r) {
+      const edit = (usageEdits[e.id] || {})[r.slot] || {};
+      const grams = edit.grams !== undefined ? edit.grams : r.grams;
+      const colour = r.colour ? "#" + String(r.colour).replace(/^#/, "") : "#888";
+      let who;
+      if (r.state === "booked") {
+        who = esc(r.label) + '<span class="u-chip">Booked ' + usageGrams(r.grams) + '</span>';
+      } else if (r.spool) {
+        who = esc(r.label) + (r.how === "rfid" ? '<span class="u-chip">Matched by RFID</span>' :
+          r.how === "gate" ? '<span class="u-chip">Matched by Gate</span>' : r.how === "tool" ? '<span class="u-chip">Set on Toolhead</span>' : r.how === "cfs" ? '<span class="u-chip">Set in CFS Slot</span>' :
+          r.how === "pin" ? '<span class="u-chip">Set in AMS Slot</span>' : "");
+      } else {
+        who = '<select data-usage="spool">' + spoolOptions(r).replace('value="' + esc(edit.spool || "") + '"', 'value="' + esc(edit.spool || "") + '" selected') + '</select>' +
+          '<span class="u-chip warn">Not Identified</span>';
+      }
+      const input = r.state === "booked" ? "" : '<input class="u-g" data-usage="grams" type="number" min="0" step="0.1" value="' + esc(grams) + '"> g';
+      return '<div class="u-row" data-slot="' + r.slot + '"><span class="d" style="background:' + esc(colour) + '"></span>' +
+        '<span class="u-slot">' + (r.where ? esc(r.where) : "Slot " + r.slot) + (r.material ? " · " + esc(r.material) : "") + '</span>' +
+        '<span class="u-spool">' + who + '</span>' + input +
+        (r.error ? '<div class="u-err">' + esc(r.error) + '</div>' : "") + '</div>';
+    }
+
+    function rbWhen(t) {
+      const d = new Date(t * 1000);
+      const hm = usageTime(t);
+      const days = Math.round((new Date(new Date().toDateString()) - new Date(d.toDateString())) / 864e5);
+      return days === 0 ? "Today " + hm : days === 1 ? "Yesterday " + hm :
+        d.getDate() + " " + d.toLocaleString("en-GB", { month: "short" }) + " " + hm;
+    }
+
+    function rbTotal(p) {
+      return p.rows.reduce(function (a, r) { return a + (r.state === "skipped" ? 0 : r.grams); }, 0);
+    }
+
+    function rbCard(p) {
+      const result = p.result === "finished" ? "Finished" : p.result === "unknown" ? "Result Unknown" : "Stopped at " + p.pct + "%";
+      const chip = p.state === "booked" ? '<span class="u-chip">Booked ' + usageGrams(rbTotal(p)) + '</span>' :
+        p.state === "undone" ? '<span class="u-chip off">Undone</span>' : p.state === "skipped" ? '<span class="u-chip off">Skipped</span>' :
+        '<span class="u-chip warn">Not Booked</span>';
+      const busy = usageBooking || usageUndoing ? " disabled" : "";
+      const btn = p.state === "booked" ? '<button class="sbtn" data-usage="undo"' + busy + '>Undo</button>' :
+        p.state === "skipped" ? '<button class="sbtn" data-usage="reopen"' + busy + ' title="Bring this print back to book it">Book</button>' :
+        (p.state === "pending" ? '<button class="sbtn ghost" data-usage="skip"' + busy + ' title="Leave this print unbooked">Skip</button>' : "") +
+        '<button class="sbtn primary" data-usage="book"' + busy + '>' + (usageBooking === p.id ? "Booking..." : "Book") + '</button>';
+      const rows = p.state === "pending" ? p.rows.map(function (r) { return usageRow(p, r); }).join("") :
+        p.rows.map(function (r) {
+          const colour = r.colour ? "#" + String(r.colour).replace(/^#/, "") : "#888";
+          return '<div class="u-row"><span class="d" style="background:' + esc(colour) + '"></span>' +
+            '<span class="u-slot">' + (r.where ? esc(r.where) : "Slot " + r.slot) + (r.material ? " · " + esc(r.material) : "") + '</span>' +
+            '<span class="u-spool">' + esc(r.label) + '</span><span class="u-amt">' + (r.state === "skipped" ? "Skipped" : usageGrams(r.grams)) + '</span>' +
+            (r.error ? '<div class="u-err">' + esc(r.error) + '</div>' : "") + '</div>';
+        }).join("");
+      const note = p.state !== "pending" ? "" :
+        p.tracked ? "Moonraker is linked to Spoolman and may have booked this print already. Check Spoolman before booking it here." :
+        p.late ? "Spoolio lost contact with the printer during this print, so check the grams before booking." :
+        p.result === "finished" ? "" : "The print did not finish, so the grams are an estimate from its progress. Set a slot to 0 g to leave it out, or Skip to book nothing.";
+      return '<div class="u-card' + (p.state === "undone" || p.state === "skipped" ? " undone" : "") + '" data-run="' + esc(p.id) + '"><div class="u-h"><b>' + esc(p.name) + '</b>' +
+        '<span class="sub">' + esc(p.printer) + ' · ' + result + ' · ' + rbWhen(p.time) + '</span>' + chip + btn + '</div>' + rows +
+        (note ? '<div class="ams-note" style="margin: 6px 0 0">' + note + '</div>' : "") + '</div>';
+    }
+
+    function rbPop() {
+      const p = usage.prints.find(function (x) { return x.id === rbUndo; });
+      if (!p) return "";
+      const rows = p.rows.filter(function (r) { return r.state === "booked"; });
+      const spools = rows.map(function (r) {
+        const s = allSpools.find(function (x) { return x.id === r.spool; }) || {};
+        const left = s.remaining_weight || 0;
+        const colour = r.colour ? "#" + String(r.colour).replace(/^#/, "") : "#888";
+        return '<div class="rb-sp"><div class="n"><span class="d" style="background:' + esc(colour) + '"></span>' + esc(r.label) + '</div>' +
+          '<div class="w">' + usageGrams(left) + ' + ' + usageGrams(r.grams) + ' = <b>' + usageGrams(left + r.grams) + '</b></div></div>';
+      }).join("");
+      const many = rows.length > 1;
+      return '<div class="rb-mask" data-usage="cancel"><div class="rb-pop"><b class="t">Undo This Booking?</b>' +
+        '<div>' + esc(p.name) + ' used ' + usageGrams(rbTotal({ rows: rows })) + (many ? ' from ' + rows.length + ' spools' : '') +
+        '. Spoolio will add it back to ' + (many ? 'each spool' : 'the spool') + ' in Spoolman.</div>' +
+        '<div class="rb-tbl">' + spools + '</div>' +
+        '<div class="sub">The print stays in Recent Bookings, so you can book it again later.</div>' +
+        '<div class="rb-bar"><button class="sbtn ghost" data-usage="cancel">Cancel</button><button class="sbtn primary" data-usage="unbook"' +
+        (usageUndoing ? " disabled" : "") + '>' + (usageUndoing ? "Adding Back..." : "Add Back to Spoolman") + '</button></div></div></div>';
+    }
+
+    function dntPop() {
+      const fresh = dnt.fresh, warn = dnt.warn;
+      dnt.fresh = dnt.warn = false;
+      return '<div class="rb-mask' + (fresh ? ' dnt-in' : '') + '" data-usage="dnt-cancel"><div class="rb-pop"><b class="t">Stop Tracking Filament?</b>' +
+        '<div class="dnt-warn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3z"/><path d="M12 10v5M12 18h.01"/></svg>' +
+        '<span>Spoolio will no longer consume filament from your spools in Spoolman when a print finishes.' +
+        (dnt.stats ? '' : ' <span' + (warn ? ' class="dnt-in"' : '') + '>Turning off booking also stops Stats tracking unless Keep Tracking Stats is ticked.</span>') +
+        '</span></div>' +
+        '<label class="dnt-opt' + (dnt.stats ? ' on' : '') + '"><input type="checkbox" data-usage="dnt-stats"' + (dnt.stats ? ' checked' : '') + '>' +
+        '<span><b>Keep Tracking Stats</b></span></label>' +
+        '<div class="rb-bar"><button class="sbtn ghost" data-usage="dnt-cancel">Cancel</button><button class="sbtn primary" data-usage="dnt-ok">' +
+        (dnt.stats ? 'Stop Booking Only' : 'Stop Tracking') + '</button></div></div></div>';
+    }
+
+    function renderUsage() {
+      syncDot();
+      if (!usage.enabled || (!liveOn && !usage.prints.length)) { usageSlot.innerHTML = ""; return; }
+      const mode = '<label>When a Print Finishes <select data-usage="mode">' + [["ask", "Ask Me Before Booking"], ["auto", "Book Automatically"], ["off", "Do Not Track"]].map(function (m) {
+        return '<option value="' + m[0] + '"' + (usage.mode === m[0] ? " selected" : "") + '>' + m[1] + '</option>';
+      }).join("") + '</select></label>';
+      const note = usage.mode === "off" ? '<div class="dnt-note">' + (usage.stats ? 'Prints are still recorded in Stats. Your spools in Spoolman are not changed.' :
+        'Prints are not booked or recorded in Stats.') + '</div>' : "";
+      const chip = usage.mode === "off" ? '<span class="u-chip' + (usage.stats ? '' : ' warn') + '">' + (usage.stats ? 'Stats Only' : 'Not Tracking') + '</span>' : "";
+      const list = usage.prints.slice(0, 5);
+      const todo = list.filter(function (p) { return p.state === "pending"; }).length;
+      const head = list.length ? '<div class="rb-h" data-usage="toggle"><span class="arrow">' + (rbOpen ? "▾" : "▸") + '</span><b>Recent Bookings</b>' +
+        '<span class="sub">Last ' + list.length + (list.length === 1 ? ' Print' : ' Prints') + '</span>' +
+        (todo ? '<span class="u-chip warn">' + todo + ' To Book</span>' : "") + '</div>' : "";
+      const body = list.length && rbOpen ? '<div class="rb-list">' + list.map(rbCard).join("") + '</div>' : "";
+      usageSlot.innerHTML = '<div class="usage"><div class="usage-bar"><b>Filament Usage</b>' + chip + '<span class="sub"></span>' + mode + note + '</div>' +
+        head + body + '</div>' + (rbUndo ? rbPop() : "") + (dnt ? dntPop() : "");
+    }
+
+    function setUsage(u, done) {
+      usage = u;
+      Object.keys(usageEdits).forEach(function (id) {
+        if (!usage.prints.some(function (e) { return e.id === id && e.state === "pending"; })) delete usageEdits[id];
+      });
+      if (done && (usageBooking || usageUndoing)) {
+        usageBooking = false;
+        if (usageUndoing) { usageUndoing = false; rbUndo = null; }
+        orca.postMessage({ type: "refresh" });
+      }
+      const at = document.activeElement;
+      if (at && usageSlot.contains(at) && at.matches('[data-usage="spool"], [data-usage="grams"]')) syncDot(); else renderUsage();
+    }
+
+    usageSlot.addEventListener("change", function (e) {
+      const kind = e.target.dataset.usage;
+      const card = e.target.closest(".u-card");
+      const row = e.target.closest(".u-row");
+      if (kind === "dnt-stats") {
+        dnt.stats = e.target.checked;
+        dnt.warn = !dnt.stats;
+        renderUsage();
+      } else if (kind === "mode" && e.target.value === "off") {
+        dnt = { from: usage.mode, stats: !!usage.stats, fresh: true };
+        renderUsage();
+      } else if (kind === "mode") {
+        usage.mode = e.target.value;
+        orca.postMessage({ type: "usage_mode", mode: e.target.value });
+      } else if (kind === "spool" && card && row) {
+        const ed = usageEdits[card.dataset.run] = usageEdits[card.dataset.run] || {};
+        (ed[row.dataset.slot] = ed[row.dataset.slot] || {}).spool = e.target.value;
+      }
+    });
+
+    usageSlot.addEventListener("input", function (e) {
+      const card = e.target.closest(".u-card");
+      const row = e.target.closest(".u-row");
+      if (e.target.dataset.usage === "grams" && card && row) {
+        const ed = usageEdits[card.dataset.run] = usageEdits[card.dataset.run] || {};
+        (ed[row.dataset.slot] = ed[row.dataset.slot] || {}).grams = e.target.value;
+      }
+    });
+
+    usageSlot.addEventListener("click", function (e) {
+      const btn = e.target.closest("[data-usage]");
+      if (!btn || btn.disabled) return;
+      const kind = btn.dataset.usage;
+      const card = e.target.closest(".u-card");
+      if (kind === "dnt-cancel") {
+        if (e.target !== btn) return;
+        dnt = null;
+      } else if (kind === "dnt-ok") {
+        usage.mode = "off";
+        usage.stats = dnt.stats;
+        dnt = null;
+        orca.postMessage({ type: "usage_mode", mode: "off", stats: usage.stats });
+      } else if (kind === "dnt-stats") {
+        return;
+      } else if (kind === "toggle") {
+        rbOpen = !rbOpen;
+        try { localStorage.setItem("spoolio.bookings", rbOpen ? "1" : "0"); } catch (err) {}
+      } else if (kind === "cancel") {
+        if (e.target !== btn || usageUndoing) return;
+        rbUndo = null;
+      } else if (kind === "undo" && card) {
+        rbUndo = card.dataset.run;
+      } else if ((kind === "skip" || kind === "reopen") && card && !usageBooking && !usageUndoing) {
+        orca.postMessage({ type: kind === "skip" ? "usage_skip" : "usage_reopen", run: card.dataset.run });
+        return;
+      } else if (kind === "unbook" && rbUndo && !usageUndoing) {
+        usageUndoing = true;
+        orca.postMessage({ type: "usage_undo", run: rbUndo });
+      } else if (kind === "book" && card && !usageBooking) {
+        const rows = [...card.querySelectorAll(".u-row")].map(function (row) {
+          const sel = row.querySelector('select[data-usage="spool"]');
+          const g = row.querySelector('input[data-usage="grams"]');
+          if (!g) return null;
+          const out = { slot: Number(row.dataset.slot), grams: Number(g.value) };
+          if (sel && sel.value) out.spool = sel.value;
+          return out;
+        }).filter(Boolean);
+        usageBooking = card.dataset.run;
+        orca.postMessage({ type: "usage_book", run: card.dataset.run, rows: rows });
+      } else {
+        return;
+      }
+      renderUsage();
+    });
+
+    function liveByLink(id) {
+      return liveData.printers.find(function (x) { return x.link === id; }) || null;
+    }
+
+    function linkStatus(p) {
+      if (NET[p.type]) {
+        if (!p.ip) return "";
+        const kl = liveByLink(p.id);
+        const ks = (liveData.links || {})[p.id];
+        if (kl && ks === "live") {
+          return '<span class="live-dot' + (kl.age > 180 ? " stale" : "") + '"></span>Live via ' + NET[p.type] +
+            (kl.books ? '<span class="kchip" title="The printer is linked to Spoolman and books usage itself">Printer Books Usage</span>' : "");
+        }
+        if (ks === "auth") return NET[p.type] + (p.type === "prusalink" ? " refused the password" : " refused the API key");
+        if (ks === "unreachable") return "Can't reach " + esc(p.ip) + (p.type === "creality" ? " - is the printer on?" : " - is " + NET[p.type] + " running?");
+        return "Connecting to " + esc(p.ip) + "...";
+      }
+      if (!p.ip || !p.has_code) return "";
+      const lv = liveByLink(p.id);
+      const st = (liveData.links || {})[p.id];
+      if (lv && st === "live") {
+        return '<span class="live-dot' + (lv.age > 180 ? " stale" : "") + '"></span>Live via LAN Mode';
+      }
+      if (st === "auth") return "Wrong access code";
+      if (st === "serial") return "The printer needs its serial number - add it under Live Link";
+      if (st === "unreachable") return "Can't reach " + esc(p.ip) + " - is the printer on and in LAN mode?";
+      if (st === "waiting") return "Connected, waiting for the printer to report";
+      return "Connecting to " + esc(p.ip) + "...";
+    }
+
+    function linkForm(p) {
+      const t = p.draft || p.type || "bambu";
+      const seg = '<div class="lseg"><span>Printer Type</span><div class="kseg">' + [["bambu", "Bambu Lab"], ["klipper", "Klipper (Moonraker)"], ["prusalink", "PrusaLink"], ["octoprint", "OctoPrint"], ["creality", "Creality Print"]].map(function (x) {
+        return '<button class="' + (t === x[0] ? "on" : "") + '" data-act="link-type" data-t="' + x[0] + '" data-p="' + esc(p.id) + '">' + x[1] + '</button>';
+      }).join("") + '</div></div>';
+      const bar = '<div class="bar"><button class="sbtn" data-act="link-save" data-p="' + esc(p.id) + '">Save</button>' +
+        (NET[t] ? '<button class="sbtn ghost" data-act="link-test" data-p="' + esc(p.id) + '">Test</button>' : "") +
+        '<button class="sbtn ghost" data-act="link-cancel" data-p="' + esc(p.id) + '">Cancel</button>' +
+        (p.ip ? '<button class="sbtn ghost" data-act="link-remove" data-p="' + esc(p.id) + '">Remove Link</button>' : "") + '</div>';
+      const saved = p.has_code && t === p.type ? "Saved - leave blank to keep" : "";
+      const ip = t === p.type ? p.ip || "" : "";
+      const note = function (s) { return '<div class="ams-note" style="flex-basis: 100%; margin: 0">' + s + '</div>'; };
+      const test = '<div class="ktest">' + (tests[p.id] || "") + '</div>' + (p.orca ? '<div class="ktest">Fills its toolheads from slices for the OrcaSlicer printer &ldquo;' + esc(p.orca) + '&rdquo;' +
+        '<button class="sbtn ghost" data-act="heads-unbind" data-p="' + esc(p.id) + '">Stop</button></div>' : "");
+      if (t === "prusalink") {
+        return '<div class="linkform" data-t="prusalink">' + seg +
+          '<label>Printer Address<input data-f="ip" value="' + esc(ip) + '" placeholder="192.168.1.70" autocomplete="off"></label>' +
+          '<label>Username<input data-f="user" value="' + esc(p.user || "maker") + '" autocomplete="off"></label>' +
+          '<label>Password<input data-f="code" type="password" autocomplete="off" placeholder="' + (saved || "Settings > Network > PrusaLink") + '"></label>' +
+          bar + test + note("The address and password are on the printer under Settings > Network > PrusaLink. " +
+          "Spoolio only reads from the printer. PrusaLink doesn&#39;t say which toolhead is printing, so assign a spool to each toolhead here.") + '</div>';
+      }
+      if (t === "octoprint") {
+        return '<div class="linkform" data-t="octoprint">' + seg +
+          '<label>OctoPrint Address<input data-f="ip" value="' + esc(ip) + '" placeholder="octopi.local" autocomplete="off"></label>' +
+          '<label>API Key<input data-f="code" type="password" autocomplete="off" placeholder="' + (saved || "Settings > Application Keys") + '"></label>' +
+          bar + test + note("Make an application key for Spoolio in OctoPrint under Settings > Application Keys. Spoolio only reads from OctoPrint and never sends G-code. " +
+          "If an OctoPrint Spoolman plugin is installed, it may book usage itself, so check before booking a print in Spoolio.") + '</div>';
+      }
+      if (t === "creality") {
+        return '<div class="linkform" data-t="creality">' + seg +
+          '<label>Printer Address<input data-f="ip" value="' + esc(ip) + '" placeholder="192.168.1.80" autocomplete="off"></label>' +
+          bar + test + note("For Creality K1 and K2 printers on stock firmware. The address is on the printer&#39;s screen under Settings > Network. " +
+          "Spoolio only reads from the printer and never sends G-code. If your printer is rooted and runs Moonraker, choose Klipper (Moonraker) instead.") + '</div>';
+      }
+      if (t === "klipper") {
+        return '<div class="linkform" data-t="klipper">' + seg +
+          '<label>Moonraker Address<input data-f="ip" value="' + esc(ip) + '" placeholder="voron.local or 192.168.1.60:7125" autocomplete="off"></label>' +
+          '<label>API Key<input data-f="code" type="password" autocomplete="off" placeholder="' + (saved || "Optional - only if Moonraker asks for one") + '"></label>' +
+          bar + test + note("Use the address you open Mainsail or Fluidd with. Spoolio only reads from Moonraker and never sends G-code. " +
+          "If Moonraker is linked to Spoolman, the printer may book its own usage, so check before booking a print in Spoolio.") + '</div>';
+      }
+      return '<div class="linkform" data-t="bambu">' + seg +
+        '<label>IP Address<input data-f="ip" value="' + esc(p.ip || "") + '" placeholder="192.168.1.50" autocomplete="off"></label>' +
+        '<label>Serial Number<input data-f="serial" value="' + esc(p.serial || "") + '" placeholder="Optional - found automatically" autocomplete="off"></label>' +
+        '<label>Access Code<input data-f="code" type="password" autocomplete="off" placeholder="' + (saved || "Shown on the printer") + '"></label>' +
+        bar +
+        '<div class="ams-note" style="flex-basis: 100%; margin: 0">The IP address and access code are in the printer&#39;s network settings, with LAN mode on. ' +
+        'Spoolio keeps the access code on this computer and only reads from the printer.</div></div>';
+    }
+
+    function liveCard(t) {
+      const ks = t.spool_id ? allSpools.find(function (x) { return String(x.id) === String(t.spool_id); }) : null;
+      if (ks) return spoolRowHtml(ks);
+      if (t.empty) return plainCard("Empty", "Nothing loaded", "", "ams-empty");
+      const color = t.colour ? "#" + t.colour : "#888";
+      const pct = t.remain === null ? null : Math.round(t.remain);
+      const sub = [t.type, t.colour ? "#" + t.colour : ""].filter(Boolean).join(" · ");
+      const rfid = t.rfid ? '<div class="spool-rfid" title="RFID spool"><span>RFID</span></div>' : "";
+      return '<div class="spool-card"><div class="spool-body">' +
+        '<div class="spool-swatch-col"><div class="spool-swatch" style="background:' + color + '"></div>' + rfid + '</div>' +
+        '<div class="spool-main"><div class="spool-top"><div class="spool-title">' + esc(t.name || t.type) + '</div>' +
+        '<div class="spool-weight">' + (pct === null ? "" : pct + "%") + '</div></div>' +
+        '<div class="spool-bar-track" title="' + (pct === null ? "Remaining unknown" : pct + "% remaining") + '">' +
+        '<div class="spool-bar-fill" style="width:' + (pct === null ? 0 : pct) + '%;background:' + color + '"></div></div>' +
+        '<div class="spool-subtitle"><span class="sub-text">' + esc(sub) + '</span></div></div></div></div>';
+    }
+
+    const PROG_STATES = {
+      RUNNING: ["Printing", "", "run"], PREPARE: ["Preparing", "", "prep"], SLICING: ["Preparing", "", "prep"],
+      PAUSE: ["Paused", "warn", "warn"], FINISH: ["Finished", "ok", "ok"], FAILED: ["Failed", "bad", "bad"]
+    };
+    const PROG_LIVE = ["RUNNING", "PREPARE", "SLICING", "PAUSE"];
+
+    function activeTray(lv) {
+      const j = lv.job;
+      return progress.on && progress.slot && j && j.tray && PROG_LIVE.indexOf(j.state) >= 0 ? j.tray : null;
+    }
+
+    function liveSets(lv) {
+      const n = { ams: 0, ht: 0 };
+      const hts = lv.units.filter(function (u) { return u.kind === "ht"; }).length;
+      const out = lv.units.map(function (u) {
+        const k = u.kind === "ht" ? "ht" : "ams";
+        n[k] += 1;
+        return { kind: k, rank: n[k] - 1, id: u.id, trays: u.trays, label: k === "ams" ? "AMS " + n[k] : hts > 1 ? "AMS HT " + n[k] : "AMS HT" };
+      });
+      if (lv.ext) out.push({ kind: "ext", rank: 0, id: "ext", trays: [lv.ext], label: "External Spool" });
+      return out;
+    }
+
+    // Index in p.units of the rank-th unit of a kind; make adds missing units.
+    function addUnit(p, kind) {
+      p.units.push({ kind: kind, slots: new Array(KINDS[kind]).fill(null) });
+      p.units.sort(function (x, y) { return RANK[x.kind] - RANK[y.kind]; });
+    }
+
+    function unitAt(p, kind, rank, make) {
+      const of = function () { return p.units.filter(function (u) { return u.kind === kind; }); };
+      while (make && of().length <= rank) addUnit(p, kind);
+      const u = of()[rank];
+      return u ? p.units.indexOf(u) : -1;
+    }
+
+    function liveCell(p, set, ui, t, i, byId) {
+      if (t.rfid || t.empty) return liveCard(t);
+      const id = ui >= 0 ? p.units[ui].slots[i] : null;
+      const where = ' data-p="' + esc(p.id) + '" data-s="' + i + '"';
+      if (id) {
+        const s = byId.get(String(id));
+        return '<button class="ams-x" data-act="clear" data-u="' + ui + '"' + where + ' title="Remove from slot">✕</button>' +
+          (s ? spoolRowHtml(s) + saidLine(s, t) : liveCard(t));
+      }
+      const open = picking && picking.p === p.id && picking.u === ui && picking.s === i;
+      return plainCard("+ Assign Spool", "No spool assigned", ' data-act="live-assign" data-k="' + set.kind + '" data-r="' + set.rank + '"' + where, "ams-empty ams-assign") +
+        saidLine(null, t) + (open ? pickerHtml() : "");
+    }
+
+    function liveUnits(lv, p, byId) {
+      const act = activeTray(lv);
+      const units = liveSets(lv).map(function (set) {
+        const ui = unitAt(p, set.kind, set.rank);
+        return '<div class="ams-unit">' + set.label + '</div><div class="ams-grid">' + set.trays.map(function (t, i) {
+          const on = act && act.unit === set.id && act.slot === i;
+          return '<div class="ams-cell col' + (on ? " active" : "") + '"><div class="ams-n">' + (set.kind === "ext" ? "E" : i + 1) + '</div>' + liveCell(p, set, ui, t, i, byId) + '</div>';
+        }).join("") + '</div>';
+      }).join("");
+      return units || '<div class="pnote">Waiting for the printer to report its slots...</div>';
+    }
+
+    // Drop a spool assigned to a live slot once the printer reports it empty or an RFID spool goes in.
+    function dropPins() {
+      let gone = false;
+      cfg.forEach(function (p) {
+        const lv = NET[p.type] || (liveData.links || {})[p.id] !== "live" ? null : liveByLink(p.id);
+        if (!lv) return;
+        liveSets(lv).forEach(function (set) {
+          const ui = unitAt(p, set.kind, set.rank);
+          if (ui < 0) return;
+          set.trays.forEach(function (t, i) {
+            if ((t.rfid || t.empty) && p.units[ui].slots[i]) { p.units[ui].slots[i] = null; gone = true; }
+          });
+        });
+      });
+      return gone;
+    }
+
+    function linkedPanel(p) {
+      let count = 0;
+      const units = p.units.map(function (u) {
+        const ext = u[0] === "ext";
+        count += u[1].size;
+        const top = Math.max(3, ...[...u[1].keys()].filter(Number.isFinite));
+        const slots = ext ? [0] : Array.from({ length: top + 1 }, function (_, i) { return i; });
+        return '<div class="ams-unit">' + (ext ? "External Spool" : "AMS " + (u[0] + 1)) + '</div>' +
+          '<div class="ams-grid">' + slots.map(function (i) {
+            return amsCellHtml(ext ? "E" : i + 1, u[1].get(i));
+          }).join("") + '</div>';
+      }).join("");
+      return '<div class="ams"><div class="ams-h"><span>' + esc(p.name) + '</span>' +
+        '<span class="sub">' + count + (count === 1 ? " spool" : " spools") + ' linked from Bambu Cloud</span></div>' +
+        '<div class="ams-body">' + units +
+        '<div class="ams-note">A representative view only, built from Bambu Cloud. ' +
+        'It can differ from what is physically loaded.</div></div></div>';
+    }
+
+    function unitLabel(p, u) {
+      const same = p.units.filter(function (x) { return x.kind === u.kind; });
+      const n = same.indexOf(u) + 1;
+      if (u.kind === "ams") return "AMS " + n;
+      if (u.kind === "ht") return same.length > 1 ? "AMS HT " + n : "AMS HT";
+      if (u.kind === "mmu") return p.type === "creality" ? "CFS" : "MMU";
+      if (u.kind === "tool") return u.slots.length > 1 ? "Toolheads" : "Toolhead";
+      return "External Spool";
+    }
+
+    function manualCell(p, ui, si, byId, act) {
+      const u = p.units[ui];
+      const id = u.slots[si];
+      const lv = NET[p.type] ? liveByLink(p.id) : null;
+      const auto = !id && lv && u.kind === "tool" && u.slots.length === 1 && lv.active_spool ? byId.get(String(lv.active_spool)) : null;
+      const s = id ? byId.get(String(id)) : auto;
+      const where = ' data-p="' + esc(p.id) + '" data-u="' + ui + '" data-s="' + si + '"';
+      let card;
+      if (s) {
+        card = spoolRowHtml(s);
+      } else if (id) {
+        card = plainCard("Spool not found", "It may have been deleted or archived", "", "ams-empty");
+      } else {
+        card = plainCard("+ Assign Spool", "No spool assigned", ' data-act="assign"' + where, "ams-empty ams-assign");
+      }
+      const x = id ? '<button class="ams-x" data-act="clear"' + where + ' title="Remove from slot">✕</button>' : "";
+      const open = picking && picking.p === p.id && picking.u === ui && picking.s === si && !id;
+      const cr = p.type === "creality" && u.kind === "mmu";
+      const n = u.kind === "ext" ? "E" : u.kind === "tool" ? "T" + si : cr ? CFS(si) : u.kind === "mmu" ? si : si + 1;
+      const on = act && act.unit === u.kind && act.slot === si;
+      const cu = cr && lv && (liveData.links || {})[p.id] === "live" ? lv.units.find(function (x) { return x.kind === "cfs"; }) : null;
+      const said = saidLine(s, cu && cu.trays[si]);
+      return '<div class="ams-cell' + (on ? " active" : "") + (cr ? " col" : "") + '"' + (auto ? ' title="The active spool in Moonraker"' : "") + '><div class="ams-n">' + n + '</div>' +
+        x + card + said + (open ? pickerHtml() : "") + '</div>';
+    }
+
+    function saidLine(s, g) {
+      if (!g) return "";
+      if (g.empty) return '<div class="cfs-said"><span>Printer reports this slot empty</span></div>';
+      const mat = s ? String((s.filament || {}).material || "") : "";
+      const off = !!(mat && g.type && !sameMat(mat, g.type));
+      return '<div class="cfs-said' + (off ? " off" : "") + '"><span class="d" style="background:#' + esc(g.colour || "888888") + '"></span><span>' +
+        (off ? "Printer reports " + esc(g.type) + ", this spool is " + esc(mat) : "Printer reports " + esc([g.type, g.name !== g.type && g.name].filter(Boolean).join(" · "))) + '</span></div>';
+    }
+
+    function takenIds() {
+      const set = new Set();
+      cfg.forEach(function (p) {
+        p.units.forEach(function (u) { u.slots.forEach(function (id) { if (id) set.add(String(id)); }); });
+      });
+      return set;
+    }
+
+    function pickItems(query) {
+      const taken = takenIds();
+      const q = query.trim().toLowerCase();
+      const items = allSpools.filter(function (s) {
+        if (s.archived || taken.has(String(s.id))) return false;
+        if (!q) return true;
+        const f = s.filament || {};
+        return [f.name, f.material, (f.vendor || {}).name, s.location, f.color_hex].join(" ").toLowerCase().includes(q);
+      }).sort(function (x, y) {
+        return ((x.filament || {}).name || "").localeCompare((y.filament || {}).name || "");
+      }).slice(0, 200);
+      if (!items.length) return '<div class="pnote">No spools left to assign.</div>';
+      return items.map(function (s) {
+        const f = s.filament || {};
+        const sub = [(f.vendor || {}).name, typeof s.id === "number" ? "#" + s.id : "", s.location].filter(Boolean).join(" · ");
+        const color = swatch(f);
+        return '<div class="pi" data-act="pick" data-id="' + esc(s.id) + '"><span class="d" style="background:' + esc(color) + '"></span>' +
+          '<span>' + esc(f.name || "Spool " + s.id) + '<small>' + esc(sub) + '</small></span>' +
+          '<span class="m">' + formatWeight(s.remaining_weight) + '</span></div>';
+      }).join("");
+    }
+
+    function pickerHtml() {
+      return '<div class="picker"><input type="text" placeholder="Search spools" autocomplete="off">' +
+        '<div class="pick-list">' + pickItems("") + '</div>' +
+        '<div class="pnote">Spools already in a slot are not listed.</div></div>';
+    }
+
+    function liveMmu(lv, act) {
+      const mu = lv && lv.units.find(function (u) { return u.kind === "mmu"; });
+      if (!mu) return "";
+      return '<div class="ams-unit"><span>MMU</span><span class="usub">Happy Hare · ' + mu.trays.length + ' Gates</span></div>' +
+        '<div class="ams-grid">' + mu.trays.map(function (t, i) {
+          const on = act && act.unit === "mmu" && act.slot === i;
+          return '<div class="ams-cell' + (on ? " active" : "") + '"><div class="ams-n">' + i + '</div>' + liveCard(t) + '</div>';
+        }).join("") + '</div>';
+    }
+
+    function hhNote(h, preset, p) {
+      const stop = '<button class="sbtn ghost" data-act="heads-unbind" data-p="' + esc(p.id) + '">Stop Remapping From Slices</button>';
+      const by = function (st) { return h.rows.filter(function (r) { return r.state === st; }); };
+      const to = function (r) { return "T" + r.n + " → Gate " + r.gate; };
+      const name = function (r) { return "T" + r.n + " (" + esc(r.name) + ")"; };
+      const set = by("set").map(to);
+      const kept = by("kept").map(to);
+      const pick = by("pick").map(function (r) { return "T" + r.n + " (" + r.count + " gates hold " + esc(r.name) + ")"; });
+      const none = by("none").map(name);
+      const over = by("over").map(name);
+      const head = h.error === "busy" ? "Your slice at " + esc(h.time) + " for " + preset + " needs " + set.join(", ") +
+          ", but the printer is busy, so the Happy Hare map was left alone. Slice again when it&#39;s idle. " :
+        h.error === "send" ? "Couldn&#39;t send " + set.join(", ") + " to Happy Hare. Check the live link and slice again. " :
+        "Matched your slice at " + esc(h.time) + " for " + preset + " to the Happy Hare gates. " +
+          (set.length ? "Remapped " + set.join(", ") + ". " : "");
+      return '<div class="ams-note heads">' + head +
+        (kept.length && !h.error ? kept.join(", ") + (kept.length === 1 ? " was" : " were") + " already right. " : "") +
+        (pick.length ? "Set the gate on the printer for " + pick.join(", ") + ". " : "") +
+        (none.length ? "No gate holds " + none.join(", ") + ". " : "") +
+        (over.length ? "Happy Hare has no tool for " + over.join(", ") + ". " : "") + stop + '</div>';
+    }
+
+    function headsNote(p) {
+      if (!heads || !NET[p.type]) return "";
+      const preset = "&ldquo;" + esc(heads.preset) + "&rdquo;";
+      if (heads.choose) {
+        return heads.choose.indexOf(p.id) < 0 ? "" : '<div class="ams-note heads">Your last slice was for the OrcaSlicer printer ' + preset + '. ' +
+          '<button class="sbtn" data-act="heads-bind" data-p="' + esc(p.id) + '">Fill These Toolheads From It</button></div>';
+      }
+      if (heads.printer !== p.id) return "";
+      const stop = '<button class="sbtn ghost" data-act="heads-unbind" data-p="' + esc(p.id) + '">Stop Filling From Slices</button>';
+      const what = function (r) { return r.kind === "mmu" ? "Gate " + r.n : "T" + r.n; };
+      if (heads.hh) return hhNote(heads, preset, p);
+      if (heads.error) {
+        return '<div class="ams-note heads">' + (heads.error === "unit" ? "Add a toolhead or MMU so Spoolio can fill it from your slices." :
+          "Couldn&#39;t reach your spool source, so the toolheads weren&#39;t filled from the slice.") + stop + '</div>';
+      }
+      const set = heads.rows.filter(function (r) { return r.state === "set" || r.state === "kept"; }).map(what);
+      const ask = heads.rows.filter(function (r) { return r.state === "pick"; }).map(function (r) { return what(r) + " (" + r.count + " spools match " + esc(r.name) + ")"; });
+      const none = heads.rows.filter(function (r) { return r.state === "none"; }).map(function (r) { return what(r) + " (" + esc(r.name) + ")"; });
+      return '<div class="ams-note heads">Filled from your slice at ' + esc(heads.time) + ' for ' + preset + '. ' +
+        (set.length ? set.join(", ") + (set.length === 1 ? " is" : " are") + " set. " : "") +
+        (ask.length ? "Pick the spool on " + ask.join(", ") + ". " : "") +
+        (none.length ? "No free spool matches " + none.join(", ") + ". " : "") + stop + '</div>';
+    }
+
+    function manualPanel(p, byId) {
+      let total = 0;
+      let used = 0;
+      const kl = !!NET[p.type];
+      const klv = kl && (liveData.links || {})[p.id] === "live" ? liveByLink(p.id) : null;
+      const hh = klv && p.type !== "creality" ? liveMmu(klv, activeTray(klv)) : "";
+      const units = p.units.map(function (u, ui) {
+        if (hh && (u.kind === "mmu" || (u.kind === "tool" && u.slots.length === 1))) return "";
+        total += u.slots.length;
+        used += u.slots.filter(Boolean).length;
+        const label = unitLabel(p, u);
+        const key = "u:" + p.id + ":" + ui;
+        const rm = '<button class="sbtn ghost' + (armed === key ? " armed" : "") + '" data-act="remove-unit" data-p="' + esc(p.id) +
+          '" data-u="' + ui + '">' + (armed === key ? "Click Again to Remove" : "Remove " + label) + '</button>';
+        const one = u.kind === "mmu" ? (p.type === "creality" ? "Slot" : "Gate") : "Toolhead";
+        const size = GROW[u.kind] && kl ? '<button class="sbtn ghost" data-act="shrink" data-p="' + esc(p.id) + '" data-u="' + ui + '"' +
+          (u.slots.length > 1 ? "" : " disabled") + '>− ' + one + '</button>' +
+          '<button class="sbtn ghost" data-act="grow" data-p="' + esc(p.id) + '" data-u="' + ui + '"' +
+          (u.slots.length < GROW[u.kind] ? "" : " disabled") + '>+ ' + one + '</button>' : "";
+        const cells = u.slots.map(function (_, si) { return manualCell(p, ui, si, byId, klv ? activeTray(klv) : null); }).join("");
+        return '<div class="ams-unit"><span>' + label + '</span><span class="ubar">' + size + rm + '</span></div><div class="ams-grid">' + cells + '</div>';
+      }).join("") + hh;
+      const hasExt = p.units.some(function (u) { return u.kind === "ext"; });
+      const pk = "p:" + p.id;
+      const name = renaming === p.id
+        ? '<input class="pname-in" data-p="' + esc(p.id) + '" value="' + esc(p.name) + '" maxlength="40">'
+        : '<button class="pname" data-act="rename" data-p="' + esc(p.id) + '" title="Rename">' + esc(p.name) + ' ✎</button>';
+      const lvl = liveByLink(p.id);
+      const live = !!lvl && (liveData.links || {})[p.id] === "live";
+      let sub = total ? used + " of " + total + " slots assigned" : kl ? "Add a toolhead or MMU to start" : "Add an AMS or external spool to start";
+      const ls = linkStatus(p);
+      if (ls) sub = ls;
+      const bar = '<div class="bar">' +
+        (live ? "" : '<button class="sbtn primary" data-act="link" data-p="' + esc(p.id) + '">Live Link</button>') +
+        (kl ? (p.units.some(function (u) { return u.kind === "tool"; }) ? "" : '<button class="sbtn" data-act="add-unit" data-kind="tool" data-p="' + esc(p.id) + '">+ Toolhead</button>') +
+        (hh || p.units.some(function (u) { return u.kind === "mmu"; }) ? "" : '<button class="sbtn" data-act="add-unit" data-kind="mmu" data-p="' + esc(p.id) + '">' + (p.type === "creality" ? "+ CFS" : "+ MMU") + '</button>') :
+        live ? "" : '<button class="sbtn" data-act="add-unit" data-kind="ams" data-p="' + esc(p.id) + '">+ AMS</button>' +
+        '<button class="sbtn" data-act="add-unit" data-kind="ht" data-p="' + esc(p.id) + '">+ AMS HT</button>') +
+        (hasExt || live || kl ? "" : '<button class="sbtn" data-act="add-unit" data-kind="ext" data-p="' + esc(p.id) + '">+ External Spool</button>') +
+        '<button class="sbtn' + (armed === pk ? " armed" : "") + '" data-act="remove-printer" data-p="' + esc(p.id) + '">' +
+        (armed === pk ? "Click Again to Remove" : "Remove Printer") + '</button></div>';
+      return '<div class="ams"><div class="ams-h">' + name + '<span class="sub">' + sub + '</span>' + bar + '</div>' +
+        (linkOpen === p.id ? linkForm(p) : "") +
+        '<div class="ams-body">' + (live && !kl ? liveUnits(lvl, p, byId) : units) + headsNote(p) +
+        (p.type === "creality" && live ? '<div class="ams-note">' + (p.units.some(function (u) { return u.kind === "mmu"; }) ?
+        "The CFS tells Spoolio what material and colour is in each slot, but not which Spoolman spool it is. Assign the spool in each slot here, and Spoolio books each slot&#39;s filament to it." :
+        "Assign the spool on the toolhead here. Spoolio books each finished print to it.") + '</div>' :
+        kl && live ? '<div class="ams-note">' + (hh && !total ? "The gates and their spools come from Happy Hare." :
+        (hh ? "The MMU gates come from Happy Hare. " : "") + 'Assign the spool on each toolhead' + (hh ? " here." : " or MMU gate here.") +
+        ' Spoolio uses them to book each tool&#39;s filament.') + '</div>' :
+        live ? '<div class="ams-note">Bambu RFID spools are recognised by the printer. For any other spool, pick it for its slot here and Spoolio takes each print&#39;s filament off that spool.</div>' : '<div class="ams-note">A representative view only: built from the spools you&#39;ve assigned. Use Live Link to read the printer itself.</div>') + '</div></div>';
+    }
+
+    function progDur(m) {
+      const h = Math.floor(m / 60);
+      return (h ? h + " h " : "") + String(m % 60).padStart(h ? 2 : 1, "0") + " min";
+    }
+
+    function progClock(ms) {
+      return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    }
+
+    function progTray(lv, t) {
+      if (t.unit === "ext") return lv.ext ? { label: "External Spool", tray: lv.ext } : null;
+      const u = lv.units.find(function (x) { return x.id === t.unit; });
+      if (lv.kind === "net") return klTray(lv, t);
+      if (!u || !u.trays[t.slot]) return null;
+      const label = u.kind === "ht" ? "AMS HT" : "AMS " + (lv.units.filter(function (x) { return x.kind === "ams"; }).indexOf(u) + 1) + " Slot " + (t.slot + 1);
+      return { label: label, tray: u.trays[t.slot] };
+    }
+
+    function spoolTray(id) {
+      const s = id ? allSpools.find(function (x) { return String(x.id) === String(id); }) : null;
+      if (!s) return null;
+      const f = s.filament || {};
+      return { colour: swatchMain(f).replace(/^#/, ""), name: f.name || "Spool " + s.id };
+    }
+
+    function klTray(lv, t) {
+      const p = cfg.find(function (x) { return x.id === lv.link; });
+      const unit = p && p.units.find(function (u) { return u.kind === t.unit; });
+      if (t.unit === "mmu") {
+        const mu = lv.units.find(function (u) { return u.kind === (p && p.type === "creality" ? "cfs" : "mmu"); });
+        const g = mu && mu.trays[t.slot];
+        const tray = p && p.type === "creality" ? spoolTray(unit && unit.slots[t.slot]) || (g && !g.empty ? g : null) :
+          g ? spoolTray(g.spool_id) || (g.empty ? null : g) : unit && spoolTray(unit.slots[t.slot]);
+        return tray ? { label: p && p.type === "creality" ? "CFS " + CFS(t.slot) : "Gate " + t.slot, tray: tray } : null;
+      }
+      const id = unit ? unit.slots[t.slot] || (unit.slots.length === 1 ? lv.active_spool : null) : lv.active_spool;
+      const tray = spoolTray(id);
+      return tray ? { label: "T" + t.slot, tray: tray } : null;
+    }
+
+    function progRow(lv) {
+      const j = lv.job;
+      const s = PROG_STATES[j.state];
+      const live = PROG_LIVE.indexOf(j.state) >= 0;
+      const pct = j.state === "FINISH" ? 100 : Math.max(0, Math.min(100, j.pct || 0));
+      const meta = [];
+      if (j.stage && j.state !== "FAILED") meta.push('<span><b>' + esc(j.stage) + '</b></span>');
+      if (j.layers) meta.push(j.layer && s[2] !== "prep" ? '<span>Layer <b>' + j.layer + '</b> / ' + j.layers + '</span>' : '<span>' + j.layers + ' layers</span>');
+      if (live && j.left !== null && j.left !== undefined) {
+        meta.push(s[2] === "prep" ? '<span>About ' + progDur(j.left) + '</span>' : '<span><b>' + progDur(j.left) + '</b> left</span>');
+        if (progress.finish && s[2] !== "prep") meta.push('<span>Done around ' + progClock(Date.now() + j.left * 60000) + '</span>');
+      }
+      if (j.state === "FINISH" && j.took) meta.push('<span>Took <b>' + progDur(j.took) + '</b></span>');
+      if (j.state === "FINISH" && j.end) meta.push('<span>Finished at ' + progClock(j.end * 1000) + '</span>');
+      if (j.state === "FAILED" && j.layer) meta.push('<span>Stopped at Layer ' + j.layer + '</span>');
+      const t = live && j.tray ? progTray(lv, j.tray) : null;
+      if (t) {
+        const colour = t.tray.colour ? "#" + t.tray.colour : "#888";
+        meta.push('<span class="pj-slot"><span class="d" style="background:' + colour + '"></span>' + t.label + (t.tray.name ? ' · ' + esc(t.tray.name) : "") + '</span>');
+      }
+      return '<div class="pj"><div class="pj-top"><span class="pj-name">' + esc(j.name || "Print") + '</span><span class="pj-chip ' + s[1] + '">' + s[0] + '</span>' +
+        progWho(lv) + '<span class="pj-pct">' + (s[2] === "prep" ? "" : pct + "%") + '</span></div>' +
+        '<div class="pj-track"><div class="pj-fill ' + s[2] + '" data-k="' + esc(lv.link || lv.name) + '" style="width:' + pct + '%"></div></div>' +
+        '<div class="pj-meta">' + meta.join("") + '</div></div>';
+    }
+
+    function progWho(lv) {
+      return '<span class="pj-who"><span class="live-dot' + (lv.age > 180 ? " stale" : "") + '"></span>' + esc(lv.name) + '</span>';
+    }
+
+    function progSync(old, fresh) {
+      const o = old.childNodes, n = fresh.childNodes;
+      if (o.length !== n.length) { old.innerHTML = fresh.innerHTML; return; }
+      for (let i = 0; i < o.length; i++) {
+        const x = o[i], y = n[i];
+        if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) { old.replaceChild(y.cloneNode(true), x); continue; }
+        if (x.nodeType === 3) { if (x.data !== y.data) x.data = y.data; continue; }
+        Array.prototype.slice.call(x.attributes).forEach(function (a) { if (!y.hasAttribute(a.name)) x.removeAttribute(a.name); });
+        Array.prototype.slice.call(y.attributes).forEach(function (a) { if (x.getAttribute(a.name) !== a.value) x.setAttribute(a.name, a.value); });
+        progSync(x, y);
+      }
+    }
+
+    function progPut(html) {
+      if (!html || !progSlot.firstChild) { progSlot.innerHTML = html; return; }
+      const t = document.createElement("div");
+      t.innerHTML = html;
+      progSync(progSlot, t);
+    }
+
+    function renderProgress() {
+      const list = liveOn && progress.on ? liveData.printers.filter(function (lv) {
+        return (liveData.links || {})[lv.link] === "live" && lv.job;
+      }) : [];
+      const hide = progress.idle === "hide";
+      const busy = list.filter(function (lv) { return hide ? PROG_LIVE.indexOf(lv.job.state) >= 0 : PROG_STATES[lv.job.state]; });
+      const idle = hide ? [] : list.filter(function (lv) { return !PROG_STATES[lv.job.state]; });
+      if (window.navProg) navProg(list.filter(function (lv) { return PROG_LIVE.indexOf(lv.job.state) >= 0; }).map(function (lv) {
+        const j = lv.job, prep = PROG_STATES[j.state][2] === "prep";
+        return { name: lv.name, pct: prep ? null : Math.max(0, Math.min(100, j.pct || 0)), state: PROG_STATES[j.state][0],
+          left: !prep && j.left !== null && j.left !== undefined ? progDur(j.left) : "" };
+      }));
+      if (!busy.length && !idle.length) { progSlot.innerHTML = ""; return; }
+      const idleRow = function (lv, title) {
+        return '<div class="pj-idle">' + (title ? "<b>Print Progress</b>" : "") + '<span class="pj-chip idle">Idle</span>' +
+          '<span class="sub">No print running</span>' + progWho(lv) + '</div>';
+      };
+      if (!busy.length) { progPut('<div class="prog">' + idle.map(function (lv, i) { return idleRow(lv, i === 0); }).join("") + '</div>'); return; }
+      progPut('<div class="prog"><div class="prog-h"><b>Print Progress</b><span class="sub"><span class="live-dot' + (busy.every(function (lv) { return lv.age > 180; }) ? " stale" : "") + '"></span>Live</span></div>' +
+        busy.map(progRow).join("") + idle.map(function (lv) { return idleRow(lv, false); }).join("") + '</div>');
+    }
+
+    function renderPrinters() {
+      renderProgress();
+      const byId = new Map();
+      allSpools.forEach(function (s) { byId.set(String(s.id), s); });
+      let html = cfg.map(function (p) { return manualPanel(p, byId); }).join("") + linked.map(linkedPanel).join("");
+      if (!cfg.length && !linked.length) {
+        html += '<div class="empty">No printers yet. Add your printer, then choose the spool in each slot.</div>';
+      }
+      html += '<button class="sbtn addp" data-act="add-printer">+ Add Printer</button>';
+      amsList.innerHTML = html;
+      const field = amsList.querySelector(".pname-in") || amsList.querySelector(".picker input");
+      if (field) { field.focus(); if (field.classList.contains("pname-in")) field.select(); }
+    }
+
+    function pollLive() {
+      if (liveOn && showTab && tab === "printer") orca.postMessage({ type: "live" });
+    }
+    setInterval(pollLive, 5000);
+    setInterval(function () {
+      if (liveOn && (usage.enabled || canEdit || progress.on) && tab !== "printer") orca.postMessage({ type: "live" });
+    }, 30000);
+
+    let lastView = "";
+    function updateTabs() {
+      const stOn = stats.on && usage.enabled;
+      const view = tab === "stats" ? (stOn ? "stats" : "spools") : showTab && tab === "printer" ? "printer" : "spools";
+      const order = ["spools", "printer", "stats"];
+      if (lastView && view !== lastView) pgIn(document.getElementById("page-" + view), order.indexOf(view) < order.indexOf(lastView));
+      lastView = view;
+      const onPrinter = view === "printer";
+      printerBtn.hidden = !showTab;
+      statsBtn.hidden = !stOn;
+      document.getElementById("page-spools").hidden = view !== "spools";
+      document.getElementById("page-printer").hidden = !onPrinter;
+      statsEl.hidden = view !== "stats";
+      if (showTab) plateSlot.appendChild(plateEl); else listEl.parentNode.insertBefore(plateEl, listEl);
+      plateEl.classList.toggle("on-printer", showTab);
+      if (onPrinter) pollLive();
+      if (view === "stats") { if (!stData) renderStats(); askStats(); }
+      if (window.navOn) navOn(view);
+    }
+    window.navMain = updateTabs;
+
+    function askStats() {
+      orca.postMessage({ type: "stats", period: stPeriod });
+    }
+
+    function stW(g) {
+      return g >= 1000 ? (g / 1000).toFixed(2) + " kg" : Math.round(g) + " g";
+    }
+
+    function stMoney(v) {
+      return typeof v === "number" ? esc(stData.sign) + v.toFixed(2) : "&ndash;";
+    }
+
+    function stCol(c) {
+      return c ? "#" + c : "#888";
+    }
+
+    function stDate(t) {
+      const d = new Date(t * 1000);
+      const now = new Date();
+      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      const hm = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+      if (d.getTime() >= day) return "Today " + hm;
+      if (d.getTime() >= day - 86400000) return "Yesterday " + hm;
+      return d.getDate() + " " + MONTHS[d.getMonth()] + (d.getFullYear() !== now.getFullYear() ? " " + d.getFullYear() : "") + " " + hm;
+    }
+
+    function stWeeks(d) {
+      const max = Math.max.apply(null, d.weeks.map(function (w) { return w.parts.reduce(function (a, p) { return a + p.g; }, 0); }).concat([0]));
+      if (!max) return '<div class="st-empty">No filament booked in the last 8 weeks.</div>';
+      return '<div class="st-weeks">' + d.weeks.map(function (w) {
+        const g = w.parts.reduce(function (a, p) { return a + p.g; }, 0);
+        const day = new Date(w.start * 1000);
+        const parts = w.parts.map(function (p) {
+          return '<i style="flex:' + p.g + ';background:' + stCol(p.colour) + '" title="' + esc(p.label) + ': ' + Math.round(p.g) + ' g"></i>';
+        }).join("");
+        return '<div>' + (g ? '<em>' + stW(g) + '</em>' : '') + '<span class="stk' + (w.now ? ' now' : '') + '" style="height:' + (g ? Math.max(3, g / max * 80) : 0) + '%">' + parts + '</span>' +
+          (w.now ? 'This Week' : day.getDate() + ' ' + MONTHS[day.getMonth()]) + '</div>';
+      }).join("") + '</div><div class="st-wk-note">Each bar is split by the filament used that week. Hover a section to see it.</div>';
+    }
+
+    function stDonut(d) {
+      if (!d.mats.length) return '<div class="st-empty">Nothing booked in this period.</div>';
+      const top = d.mats.slice(0, 6);
+      const rest = d.mats.slice(6).reduce(function (a, m) { return a + m.g; }, 0);
+      if (rest) top.push({ name: "Other", g: rest });
+      let at = 0;
+      const rings = top.map(function (m, i) {
+        const len = m.g / d.grams * 100;
+        const out = '<circle cx="21" cy="21" r="15.915" stroke="' + ST_COLS[i] + '" stroke-dasharray="' + Math.max(0, len - 0.5).toFixed(2) + ' ' + (100 - Math.max(0, len - 0.5)).toFixed(2) + '" stroke-dashoffset="' + (-at).toFixed(2) + '"/>';
+        at += len;
+        return out;
+      }).join("");
+      return '<div class="st-donut"><svg viewBox="0 0 42 42"><g transform="rotate(-90 21 21)" fill="none" stroke-width="6">' + rings + '</g>' +
+        '<text x="21" y="21.6" text-anchor="middle" class="c1">' + stW(d.grams) + '</text><text x="21" y="26.4" text-anchor="middle" class="c2">' +
+        d.mats.length + (d.mats.length === 1 ? ' Material' : ' Materials') + '</text></svg><div class="st-leg">' + top.map(function (m, i) {
+          return '<div><span class="k" style="background:' + ST_COLS[i] + '"></span><span class="n">' + esc(m.name) + '</span><span class="v">' +
+            stW(m.g) + ' &middot; ' + Math.round(m.g / d.grams * 100) + '%</span></div>';
+        }).join("") + '</div></div>';
+    }
+
+    function stTop(d) {
+      if (!d.top.length) return '<div class="st-empty">Nothing booked in this period.</div>';
+      const max = d.top[0].g;
+      return d.top.map(function (t) {
+        return '<div class="st-row"><span class="st-sw" style="background:' + stCol(t.colour) + '"></span><span class="l">' + esc(t.label) + '</span>' +
+          '<span class="t"><i style="width:' + (t.g / max * 100) + '%"></i></span><span class="v">' + stW(t.g) + '</span></div>';
+      }).join("");
+    }
+
+    function stSoon(d) {
+      if (!d.soon.length) return '<div class="st-empty">No spools are running low.</div>';
+      return d.soon.map(function (s) {
+        const wk = s.weeks === null ? "" : s.weeks < 1 ? "< 1 week" : "~" + Math.round(s.weeks) + (Math.round(s.weeks) === 1 ? " week" : " weeks");
+        return '<div class="st-row"><span class="st-sw" style="background:' + stCol(s.colour) + '"></span><span class="l">' + esc(s.label) + '</span>' +
+          '<span class="t"><i class="' + (s.low ? 'red' : '') + '" style="width:' + (s.pct === null ? 100 : s.pct) + '%"></i></span><span class="v">' +
+          (s.low || !wk ? stW(s.left) : wk) + '</span></div>';
+      }).join("");
+    }
+
+    const W_COLS = { model: "var(--orca-accent)", support: "#e0a030", purge: "#d9534f", cal: "#7e8ce0" };
+
+    function stWaste(e) {
+      const rows = e.rows.filter(function (r) { return typeof r.ws === "number"; });
+      if (e.cal || !rows.length) return null;
+      return rows.reduce(function (a, r) { return a + r.grams * (r.ws + r.wp); }, 0);
+    }
+
+    function stRatios(d) {
+      const w = d.waste;
+      if (!w) return '<div class="st-card wi"><h3>Usage Ratios</h3><div class="st-empty">Supports and purge show up for prints Spoolio reads from the printer&#39;s job file.</div></div>';
+      const all = w.model + w.support + w.purge + w.cal;
+      const pct = function (g) { return Math.round(g / all * 100) + '%'; };
+      const parts = [["model", "Model", w.model, w.mcost], ["support", "Supports", w.support, w.scost], ["purge", "Purge and Prime Tower", w.purge, w.pcost], ["cal", "Calibration", w.cal, w.ccost]];
+      const top = d.worst.length ? d.worst.map(function (x) {
+        return '<div class="st-row"><span class="st-sw" style="background:' + W_COLS[x.kind] + '"></span><span class="l">' + esc(x.name || "Print") + '</span>' +
+          '<span class="t"><i style="width:' + (x.g / d.worst[0].g * 100) + '%;background:' + W_COLS[x.kind] + '"></i></span><span class="v">' +
+          stW(x.g) + (x.cost ? ' &middot; ' + stMoney(x.cost) : '') + '</span></div>';
+      }).join("") : '<div class="st-empty">No waste in this period.</div>';
+      return '<div class="st-card wi"><h3>Usage Ratios</h3><div class="wi-in"><div><div class="wi-bar">' + parts.map(function (x) {
+        return x[2] > 0 ? '<i style="flex:' + x[2] + ';background:' + W_COLS[x[0]] + '" title="' + x[1] + ': ' + stW(x[2]) + '"></i>' : '';
+      }).join("") + '</div><div class="wi-leg">' + parts.filter(function (x) { return x[0] !== "cal" || x[2] > 0; }).map(function (x) {
+        return '<div><span class="k" style="background:' + W_COLS[x[0]] + '"></span><span class="n">' + x[1] + '</span><span class="v">' + stW(x[2]) +
+          ' &middot; ' + pct(x[2]) + (w.cost || w.mcost ? ' &middot; ' + stMoney(x[3]) : '') + '</span></div>';
+      }).join("") + '</div><div class="wi-note">An estimate from the print&#39;s .3mf job file on the printer. ' +
+        (w.prints < d.prints ? w.prints + ' of ' + d.prints + ' prints had a job file to read.' : 'Only prints made since the update are counted.') +
+        '</div></div><div class="wi-top"><h4>MOST WASTEFUL PRINTS</h4>' + top + '</div></div></div>';
+    }
+
+    function stHistory(d) {
+      const list = d.history.slice(0, phShown);
+      const sum = d.prints + (d.prints === 1 ? ' Print' : ' Prints') + ' &middot; ' + stW(d.grams) + (d.cost !== null ? ' &middot; ' + stMoney(d.cost) : '') +
+        (d.waste ? ' &middot; ' + stW(d.waste.support + d.waste.purge) + ' wasted' : '');
+      const rows = list.map(function (e) {
+        const g = e.rows.reduce(function (a, r) { return a + r.grams; }, 0);
+        const costs = e.rows.filter(function (r) { return typeof r.cost === "number"; });
+        const cost = costs.length ? costs.reduce(function (a, r) { return a + r.cost; }, 0) : null;
+        const wg = stWaste(e);
+        const fail = (e.result === "cancelled" ? '<span class="fail">Failed at ' + (e.pct || 0) + '%</span>' : '') +
+          (e.cal ? '<span class="cal">Calibration</span>' : '') + (e.nb ? '<span class="nb">Tracking Only</span>' : '');
+        return '<tr><td class="d">' + stDate(e.time) + '</td><td><span class="nm">' + esc(e.name || "Print") + '</span>' + fail +
+          (e.printer ? '<br><span class="pr">' + esc(e.printer) + '</span>' : '') + '</td><td><div class="mats">' + e.rows.map(function (r) {
+            return '<span class="m" title="' + esc(r.label) + '"><i style="background:' + stCol(r.colour) + '"></i>' + esc(r.material || "") + ' ' + r.grams.toFixed(1) + ' g</span>';
+          }).join("") + '</div></td><td class="r">' + g.toFixed(1) + ' g</td><td class="r wst">' + (wg === null ? '&ndash;' : wg.toFixed(1) + ' g') +
+          '</td><td class="r">' + stMoney(cost) + '</td></tr>';
+      }).join("");
+      const body = list.length ? '<table><thead><tr><th>Date</th><th>Print</th><th>Material Used</th><th class="r">Weight</th><th class="r">Waste</th><th class="r">Cost</th></tr></thead><tbody>' +
+        rows + '</tbody></table>' + (d.history.length > phShown ? '<button class="sbtn ghost more" data-st="more">Show More</button>' : '')
+        : '<div class="st-empty">No prints booked in this period.</div>';
+      return '<div class="st-card ph' + (phOpen ? ' open' : '') + '"><div class="ph-h" data-st="history"><h3>Print History</h3><span class="sum">' + sum +
+        '</span><span class="chev">&#9662;</span></div><div class="ph-b">' + body + '</div></div>';
+    }
+
+    function renderStats() {
+      const d = stData;
+      if (!d) { statsEl.innerHTML = '<div class="st-empty">Loading stats...</div>'; return; }
+      const since = d.since ? new Date(d.since * 1000) : null;
+      const opts = [["30", "Last 30 Days"], ["90", "Last 90 Days"], ["year", "This Year"], ["all", "All Time"]].map(function (o) {
+        return '<option value="' + o[0] + '"' + (stPeriod === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+      }).join("");
+      statsEl.innerHTML = '<div class="st-bar"><select data-st="period">' + opts + '</select><span class="st-note">' +
+        (since ? 'From prints Spoolio booked since ' + since.getDate() + ' ' + MONTHS[since.getMonth()] + ' ' + since.getFullYear()
+          : 'Stats fill in as Spoolio books your prints to Spoolman.') + '</span></div>' +
+        '<div class="st-tiles"><div class="st-tile"><span>Filament Used</span><b>' + stW(d.grams) + '</b></div>' +
+        '<div class="st-tile"><span>Prints Booked</span><b>' + d.prints + '</b></div>' +
+        '<div class="st-tile"><span>Filament Cost</span><b>' + stMoney(d.cost) + '</b></div>' +
+        '<div class="st-tile' + (d.low ? ' low' : '') + '"><span>Low Stock</span><b>' + d.low + '</b></div>' +
+        '<div class="st-tile w"><span>Wasted Filament</span><b>' + (d.waste ? stW(d.waste.support + d.waste.purge) : '&ndash;') + '</b><small>' +
+        (d.waste ? (d.waste.cost ? stMoney(d.waste.cost) + ' &middot; ' : '') + Math.round((d.waste.support + d.waste.purge) / (d.waste.model + d.waste.support + d.waste.purge + d.waste.cal) * 100) + '% of all filament' : 'From job files on the printer') +
+        '</small></div></div>' +
+        '<div class="st-grid"><div class="st-card"><h3>Used per Week</h3>' + stWeeks(d) + '</div>' +
+        '<div class="st-card"><h3>Materials Used</h3>' + stDonut(d) + '</div>' +
+        '<div class="st-card"><h3>Most Used</h3>' + stTop(d) + '</div>' +
+        '<div class="st-card"><h3>Running Low</h3>' + stSoon(d) + '</div>' + stRatios(d) + stHistory(d) + '</div>';
+    }
+
+    statsEl.addEventListener("change", function (e) {
+      if (e.target.dataset.st !== "period") return;
+      stPeriod = e.target.value;
+      phShown = 7;
+      try { localStorage.setItem("spoolio.period", stPeriod); } catch (err) {}
+      askStats();
+    });
+
+    statsEl.addEventListener("click", function (e) {
+      const el = e.target.closest("[data-st]");
+      if (!el || !stData) return;
+      if (el.dataset.st === "history") {
+        phOpen = !phOpen;
+        try { localStorage.setItem("spoolio.history", phOpen ? "1" : "0"); } catch (err) {}
+      } else if (el.dataset.st === "more") {
+        phShown += 20;
+      } else {
+        return;
+      }
+      renderStats();
+    });
+
+    tabsEl.addEventListener("click", function (e) {
+      const b = e.target.closest("button");
+      if (!b || b.classList.contains("nav-set")) return;
+      tab = b.dataset.tab;
+      try { localStorage.setItem("spoolio.tab", tab); } catch (err) {}
+      updateTabs();
+    });
+
+    amsList.addEventListener("click", function (e) {
+      const el = e.target.closest("[data-act]");
+      if (!el) return;
+      const act = el.dataset.act;
+      const p = cfg.find(function (x) { return x.id === el.dataset.p; });
+      const ui = Number(el.dataset.u);
+      const si = Number(el.dataset.s);
+      const before = armed;
+      armed = "";
+      let changed = false;
+      if (act === "add-printer") {
+        const id = "p" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+        cfg.push({ id: id, name: cfg.length ? "Printer " + (cfg.length + 1) : "Printer", units: [] });
+        renaming = id;
+        changed = true;
+      } else if (p && act === "rename") {
+        renaming = p.id;
+      } else if (p && (act === "grow" || act === "shrink")) {
+        const u = p.units[ui];
+        if (u && GROW[u.kind]) {
+          if (act === "grow" && u.slots.length < GROW[u.kind]) u.slots.push(null);
+          if (act === "shrink" && u.slots.length > 1) u.slots.pop();
+          picking = null;
+          changed = true;
+        }
+      } else if (p && act === "add-unit") {
+        const kind = el.dataset.kind;
+        if (KINDS[kind] && !(["ext", "mmu", "tool"].indexOf(kind) >= 0 && p.units.some(function (u) { return u.kind === kind; }))) {
+          addUnit(p, kind);
+          changed = true;
+        }
+      } else if (p && act === "remove-unit") {
+        const key = "u:" + p.id + ":" + ui;
+        if (before === key) { p.units.splice(ui, 1); picking = null; changed = true; } else { armed = key; }
+      } else if (p && act === "remove-printer") {
+        const key = "p:" + p.id;
+        if (before === key) { cfg.splice(cfg.indexOf(p), 1); picking = null; changed = true; } else { armed = key; }
+      } else if (p && (act === "assign" || act === "live-assign")) {
+        const u = act === "assign" ? ui : unitAt(p, el.dataset.k, Number(el.dataset.r), true);
+        const same = picking && picking.p === p.id && picking.u === u && picking.s === si;
+        picking = same ? null : { p: p.id, u: u, s: si };
+      } else if (p && act === "clear") {
+        p.units[ui].slots[si] = null;
+        changed = true;
+      } else if (p && act === "heads-bind") {
+        orca.postMessage({ type: "heads_bind", id: p.id });
+        return;
+      } else if (p && act === "heads-unbind") {
+        p.orca = "";
+        if (heads && heads.printer === p.id) heads = null;
+        changed = true;
+      } else if (p && act === "link-type") {
+        p.draft = el.dataset.t;
+        tests[p.id] = "";
+      } else if (p && act === "link-test") {
+        const form = amsList.querySelector(".linkform");
+        const get = function (f) { const i = form && form.querySelector('[data-f="' + f + '"]'); return i ? i.value.trim() : ""; };
+        const box = form && form.querySelector(".ktest");
+        if (box) box.innerHTML = tests[p.id] = "Testing...";
+        orca.postMessage({ type: "printer_test", id: p.id, kind: form.dataset.t, host: get("ip"), code: get("code"), user: get("user") });
+        return;
+      } else if (p && act === "link") {
+        delete p.draft;
+        linkOpen = linkOpen === p.id ? "" : p.id;
+      } else if (p && act === "link-cancel") {
+        delete p.draft;
+        linkOpen = "";
+      } else if (p && (act === "link-save" || act === "link-remove")) {
+        const form = amsList.querySelector(".linkform");
+        const val = function (f) { const i = form && form.querySelector('[data-f="' + f + '"]'); return i ? i.value.trim() : ""; };
+        const code = act === "link-save" ? val("code") : "";
+        const kt = form && NET[form.dataset.t] ? form.dataset.t : "";
+        p.ip = act === "link-save" ? val("ip") : "";
+        p.serial = act === "link-save" && !kt ? val("serial") : "";
+        if (act === "link-remove") p.has_code = false;
+        if (act === "link-save") {
+          p.type = kt || "bambu";
+          p.user = kt === "prusalink" ? val("user") || "maker" : "";
+          delete p.draft;
+          p.units = p.units.filter(function (u) { return kt ? GROW[u.kind] : !GROW[u.kind]; });
+          if (kt && !p.units.length) p.units.push({ kind: "tool", slots: [null] });
+        }
+        savePrinters();
+        if (code || act === "link-remove") { orca.postMessage({ type: "printer_code", id: p.id, code: code }); if (code) p.has_code = true; }
+        linkOpen = "";
+        liveOn = liveOn || !!(p.ip && (p.has_code || p.type === "klipper" || p.type === "creality"));
+        liveKey = "";
+        setTimeout(pollLive, 300);
+      } else if (act === "pick" && picking) {
+        const target = cfg.find(function (x) { return x.id === picking.p; });
+        if (target) {
+          target.units[picking.u].slots[picking.s] = el.dataset.id;
+          changed = true;
+        }
+        picking = null;
+      }
+      if (changed) savePrinters();
+      renderPrinters();
+    });
+
+    amsList.addEventListener("input", function (e) {
+      if (!e.target.matches(".picker input")) return;
+      amsList.querySelector(".pick-list").innerHTML = pickItems(e.target.value);
+    });
+
+    function commitName(input, keep) {
+      const p = cfg.find(function (x) { return x.id === input.dataset.p; });
+      renaming = "";
+      if (p && keep) {
+        p.name = input.value.trim().slice(0, 40) || p.name;
+        savePrinters();
+      }
+      renderPrinters();
+    }
+
+    amsList.addEventListener("keydown", function (e) {
+      if (!e.target.matches(".pname-in")) return;
+      if (e.key === "Enter") commitName(e.target, true);
+      else if (e.key === "Escape") commitName(e.target, false);
+    });
+
+    amsList.addEventListener("focusout", function (e) {
+      if (renaming && e.target.matches(".pname-in")) commitName(e.target, true);
+    });
+
+    document.addEventListener("click", function (e) {
+      if (picking && !e.target.closest(".picker") && !e.target.closest('[data-act="assign"], [data-act="live-assign"]')) {
+        picking = null;
+        renderPrinters();
+      }
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && picking) { picking = null; renderPrinters(); }
+    });
+
+    updateTabs();
+    renderPrinters();
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function plateRowEl(row) {
+      const node = el("div", "plate-row st-" + row.status);
+      const dot = el("div", "plate-dot");
+      dot.style.background = /^#?[0-9a-f]{6}/i.test(row.colour) ? "#" + row.colour.replace(/^#/, "").slice(0, 6) : "#888";
+      const who = el("div", "plate-who");
+      who.appendChild(el("div", "plate-name", row.slots + " · " + row.name));
+      who.appendChild(el("div", "plate-meta", row.meta));
+      const bar = el("div", "plate-bar");
+      if (row.status !== "unknown") {
+        const have = el("i", "have");
+        have.style.width = Math.round(row.fill * 100) + "%";
+        have.style.background = "#" + String(row.spool_colour).replace(/^#/, "").slice(0, 6);
+        bar.appendChild(have);
+        const need = el("i", "need");
+        need.style.width = Math.round(row.need_pct * 100) + "%";
+        bar.appendChild(need);
+      }
+      const result = el("div", "plate-result");
+      result.appendChild(el("div", "plate-headline", row.headline));
+      result.appendChild(el("div", "plate-meta", row.detail));
+      node.append(dot, who, bar, result);
+      return node;
+    }
+
+    function setPlate(data) {
+      plate = data && Array.isArray(data.rows) && data.rows.length ? data : null;
+      plateSlots = new Map();
+      plateOrder = new Map();
+      plateList.innerHTML = "";
+      if (plate) {
+        plate.rows.forEach(function (row) {
+          plateList.appendChild(plateRowEl(row));
+          row.ids.forEach(function (id) {
+            plateSlots.set(id, plateSlots.has(id) ? plateSlots.get(id) + ", " + row.slots : row.slots);
+            if (!plateOrder.has(id) || row.first < plateOrder.get(id)) plateOrder.set(id, row.first);
+          });
+        });
+        const attention = plate.rows.filter(function (r) {
+          return r.status === "barely" || r.status === "mixed" || r.status === "short";
+        }).length;
+        const fine = plate.rows.some(function (r) { return r.status === "ok"; });
+        const pill = document.getElementById("plate-pill");
+        pill.className = "plate-pill " + (attention ? "attention" : "fine");
+        pill.textContent = attention ? attention + (attention === 1 ? " needs" : " need") + " attention" : "Quantity OK";
+        pill.hidden = !attention && !fine;
+        plateAttn = attention;
+        syncDot();
+        document.getElementById("plate-sub").textContent =
+          "Sliced " + (plate.time || "") + " · striped = needed, solid = left · clears on next slice";
+      }
+      plateEl.hidden = !plate;
+      if (!plate) { plateAttn = false; syncDot(); }
+      renderPrinters();
+      plateSort.disabled = !plate;
+      if (!plate && sortKeyEl.value === "plate") sortKeyEl.value = lastSort;
+      applyFilters();
+    }
+
+    function computeDupes() {
+      dupes = new Map();
+      allSpools.forEach(function (s) {
+        const id = (s.filament || {}).id;
+        if (s.archived || id === undefined || typeof s.remaining_weight !== "number") return;
+        const d = dupes.get(id) || { count: 0, total: 0 };
+        d.count += 1;
+        d.total += s.remaining_weight;
+        dupes.set(id, d);
+      });
+    }
+
+    function setFilters(open) {
+      fPanel.hidden = !open;
+      fToggle.setAttribute("aria-expanded", open ? "true" : "false");
+      try { localStorage.setItem("spoolio.filters", open ? "1" : "0"); } catch (err) {}
+      filterLabel();
+    }
+
+    function filterLabel() {
+      const active = (searchEl.value.trim() ? 1 : 0) + (materialEl.value ? 1 : 0) +
+        (vendorEl.value ? 1 : 0) + (groupKeyEl.value !== "none" ? 1 : 0);
+      fToggle.innerHTML = "Filters" + (active ? " (" + active + ")" : "") +
+        (fPanel.hidden ? " &#9662;" : " &#9652;");
+    }
+
+    function populateFilterOptions() {
+      const materials = new Set();
+      const vendors = new Set();
+      allSpools.forEach(function (s) {
+        const filament = s.filament || {};
+        const vendor = filament.vendor || {};
+        if (filament.material) materials.add(filament.material);
+        if (vendor.name) vendors.add(vendor.name);
+      });
+      function fillOptions(select, values, currentValue) {
+        const placeholder = select.options[0];
+        select.innerHTML = "";
+        select.appendChild(placeholder);
+        [...values].sort().forEach(function (value) {
+          const option = document.createElement("option");
+          option.value = value;
+          option.textContent = value;
+          select.appendChild(option);
+        });
+        select.value = values.has(currentValue) ? currentValue : "";
+      }
+      fillOptions(materialEl, materials, materialEl.value);
+      fillOptions(vendorEl, vendors, vendorEl.value);
+    }
+
+    function progressClass(percent) {
+      if (percent === null) return "mid";
+      if (percent >= 50) return "high";
+      if (percent >= 20) return "mid";
+      return "low";
+    }
+
+    function formatWeight(grams) {
+      if (typeof grams !== "number") return "?";
+      if (units === "kg") return (grams / 1000).toFixed(Math.abs(grams) < 100 ? 3 : 2) + " kg";
+      return Math.abs(grams) >= 1000
+        ? (grams / 1000).toFixed(2) + " kg"
+        : Math.round(grams) + " g";
+    }
+
+    function lowTint(grams) {
+      if (typeof grams !== "number" || lowStockGrams <= 0 || grams >= lowStockGrams) return "";
+      const t = Math.max(0, Math.min(1, (lowStockGrams - grams) / (lowStockGrams * 0.8)));
+      const amber = [224, 160, 48], red = [217, 83, 79];
+      return "rgb(" + amber.map(function (v, i) { return Math.round(v + (red[i] - v) * t); }).join(",") + ")";
+    }
+
+    function tagUids(s) {
+      const tags = Array.isArray(s.rfid_tags) ? s.rfid_tags : s.tags;
+      if (!Array.isArray(tags)) return [];
+      return tags.map(function (t) {
+        return typeof t === "string" ? t : (t && (t.uid || t.id)) || null;
+      }).filter(Boolean);
+    }
+
+    function sortValue(s, key) {
+      const filament = s.filament || {};
+      const vendor = filament.vendor || {};
+      switch (key) {
+        case "name": return (filament.name || "").toLowerCase() || null;
+        case "material": return (filament.material || "").toLowerCase() || null;
+        case "vendor": return (vendor.name || "").toLowerCase() || null;
+        case "remaining": return (typeof s.remaining_weight === "number") ? s.remaining_weight : null;
+        case "used": return (typeof s.used_weight === "number") ? s.used_weight : null;
+        case "first_used": return s.first_used ? Date.parse(s.first_used) : null;
+        case "last_used": return s.last_used ? Date.parse(s.last_used) : null;
+        case "plate": return plateOrder.has(s.id) ? plateOrder.get(s.id) : null;
+        default: return null;
+      }
+    }
+
+    // A spool missing the field (e.g. never used) always sorts last, even descending.
+    function compareSpools(a, b, key, dir) {
+      const av = sortValue(a, key);
+      const bv = sortValue(b, key);
+      const aNull = av === null || av === undefined;
+      const bNull = bv === null || bv === undefined;
+      if (aNull && bNull) return 0;
+      if (aNull) return 1;
+      if (bNull) return -1;
+      if (av < bv) return dir === "asc" ? -1 : 1;
+      if (av > bv) return dir === "asc" ? 1 : -1;
+      return 0;
+    }
+
+    function originalWeight(s) {
+      const filament = s.filament || {};
+      return (s.initial_weight !== undefined && s.initial_weight !== null)
+        ? s.initial_weight : filament.weight;
+    }
+
+    window.__spoolioCard = function (s) { return spoolRowHtml(s); };
+    function spoolRowHtml(s) {
+      const filament = s.filament || {};
+      const vendor = filament.vendor || {};
+      const color = swatch(filament);
+      const main = swatchMain(filament);
+      const ring = swatchCols(filament).length > 1 ? ";border-color:" + main : "";
+      const name = filament.name || ("Spool #" + s.id);
+      const material = filament.material || "";
+      const vendorName = vendor.name || "";
+      const subtitleParts = [];
+      if (material && show.mat) subtitleParts.push(material);
+      if (filament.color_hex && show.hex) subtitleParts.push("#" + filament.color_hex.replace(/^#/, "").toUpperCase());
+      if (typeof filament.diameter === "number" && show.dia) subtitleParts.push(filament.diameter + "mm");
+      if (s.location && show.loc) subtitleParts.push("📍 " + s.location);
+      const subtitle = subtitleParts.join(" \u00b7 ");
+      const tags = tagUids(s);
+      const original = originalWeight(s);
+      const remaining = s.remaining_weight;
+      let percent = null;
+      if (typeof original === "number" && original > 0 && typeof remaining === "number") {
+        percent = Math.max(0, Math.min(100, Math.round((remaining / original) * 100)));
+      }
+      const remainingLabel = formatWeight(remaining);
+      const wHtml = percent === null || wMode === "grams" ? remainingLabel
+        : wMode === "percent" ? percent + '%'
+        : '<span class="spool-pct">' + percent + '% ·</span>' + remainingLabel;
+      const dupe = dupes.get(filament.id);
+      const dupeHtml = dupe && dupe.count > 1
+        ? '<span class="spool-dup">×' + dupe.count + ' · ' + formatWeight(dupe.total) + ' together</span>'
+        : '';
+      const plateLabel = plateSlots.get(s.id);
+      const chipHtml = plateLabel ? '<span class="plate-chip">On This Plate · ' + plateLabel + '</span>' : '';
+      const percentTitle = percent === null ? "Remaining unknown" : percent + "% remaining";
+      const tagHtml = vendorName
+        ? '<div class="spool-tag">' +
+            '<svg viewBox="0 0 12 12" fill="currentColor">' +
+              '<rect x="0" y="0" width="5" height="5" rx="1"></rect>' +
+              '<rect x="7" y="0" width="5" height="5" rx="1"></rect>' +
+              '<rect x="0" y="7" width="5" height="5" rx="1"></rect>' +
+              '<rect x="7" y="7" width="5" height="5" rx="1"></rect>' +
+            '</svg>' +
+            '<span>' + vendorName + '</span>' +
+          '</div>'
+        : '';
+      const tip = [name, vendorName, remainingLabel + (typeof original === "number" ? " of " + formatWeight(original) : "") + " left"].filter(Boolean).join(" · ");
+      const tint = lowTint(remaining);
+      const searchQuery = [vendorName, s.lot_nr || name].filter(Boolean).join(" ");
+      const cartHtml = (cart && typeof remaining === "number" && remaining < lowStockGrams)
+        ? '<button class="spool-cart" data-q="' + encodeURIComponent(searchQuery) + '" ' +
+            'title="Low stock - search online for ' + searchQuery.replace(/"/g, "") + '">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+              '<circle cx="9" cy="20" r="1.4"></circle><circle cx="18" cy="20" r="1.4"></circle>' +
+              '<path d="M2 3h3l2.4 12.2a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.1L21 8H6"></path>' +
+            '</svg></button>'
+        : '';
+      const editHtml = canEdit
+        ? '<button class="spool-edit" data-id="' + s.id + '" title="Edit Spool" aria-label="Edit Spool">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+              '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"></path><path d="M13.5 6.5l4 4"></path>' +
+            '</svg></button>'
+        : '';
+      const rfidHtml = tags.length
+        ? '<div class="spool-rfid" title="RFID: ' + tags.join(", ") + '">' +
+            '<span>RFID</span>' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">' +
+              '<circle cx="5" cy="19" r="1.8" fill="currentColor" stroke="none"></circle>' +
+              '<path d="M5,14 A5,5 0 0 1 10,19"></path>' +
+              '<path d="M5,10.5 A8.5,8.5 0 0 1 13.5,19"></path>' +
+              '<path d="M5,7 A12,12 0 0 1 17,19"></path>' +
+            '</svg>' +
+          '</div>'
+        : '';
+      const isWarn = !s.archived && (typeof remaining !== "number" || remaining > 0) &&
+        (warnSids.has(s.id) || (filament.id != null && warnFids.has(filament.id)));
+      const warnTitle = "No OrcaSlicer preset created (no matching OrcaSlicer material" + (material ? ": " + material : "") + ")";
+      const warnBadge = isWarn
+        ? '<div class="spool-warn-badge" title="' + esc(warnTitle) + '">' +
+            '<svg viewBox="0 0 24 24">' +
+              '<path d="M12 2L1 21h22L12 2z" fill="#f5c518" stroke="#111" stroke-width="1.5" stroke-linejoin="round"></path>' +
+              '<rect x="11" y="9" width="2" height="6" rx="1" fill="#111"></rect>' +
+              '<circle cx="12" cy="17.8" r="1.2" fill="#111"></circle>' +
+            '</svg></div>'
+        : '';
+      return (
+        '<div class="spool-card' + (isWarn ? ' spool-warn' : '') + '" data-sid="' + s.id + '"' + (show.hover ? '' : ' title="' + tip.replace(/"/g, "&quot;") + '"') + '>' +
+          warnBadge +
+          tagHtml +
+          '<div class="spool-body">' +
+            '<div class="spool-swatch-col">' +
+              '<div class="spool-swatch" style="background:' + color + ring + '"></div>' +
+              rfidHtml +
+            '</div>' +
+            '<div class="spool-main">' +
+              '<div class="spool-top">' +
+                '<div class="spool-title spool-tline"><span class="spool-name">' + name + '</span>' + dupeHtml + editHtml + '</div>' +
+                '<div class="spool-weight' + (tint ? ' low" style="color:' + tint : '') + '">' + wHtml + cartHtml + '</div>' +
+              '</div>' +
+              '<div class="spool-bar-track" title="' + percentTitle + '">' +
+                '<div class="spool-bar-fill" style="width:' + (percent === null ? 0 : percent) + '%;background:' + main + '"></div>' +
+              '</div>' +
+              '<div class="spool-subtitle"><span class="sub-text">' + subtitle + '</span>' + chipHtml + '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    function groupKeyFor(s, mode) {
+      const filament = s.filament || {};
+      const vendor = filament.vendor || {};
+      if (mode === "material") {
+        const label = filament.material || "Unknown material";
+        return { key: label, label: label };
+      }
+      if (mode === "vendor") {
+        const label = vendor.name || "Unknown manufacturer";
+        return { key: label, label: label };
+      }
+      const label = s.location || "No location";
+      return { key: label, label: label };
+    }
+
+    function groupRowHtml(group, collapsed) {
+      let totalOriginal = 0, totalRemaining = 0, hasOriginal = false, hasRemaining = false;
+      group.items.forEach(function (s) {
+        const original = originalWeight(s);
+        if (typeof original === "number") { totalOriginal += original; hasOriginal = true; }
+        if (typeof s.remaining_weight === "number") { totalRemaining += s.remaining_weight; hasRemaining = true; }
+      });
+      const percent = (hasOriginal && hasRemaining && totalOriginal > 0)
+        ? Math.max(0, Math.min(100, Math.round((totalRemaining / totalOriginal) * 100))) : null;
+      const remainingLabel = hasRemaining ? formatWeight(totalRemaining) : "?";
+      const percentLabel = percent === null ? "?" : percent + "%";
+      const count = group.items.length + " spool" + (group.items.length === 1 ? "" : "s");
+      const wLabel = wMode === "grams" ? remainingLabel
+        : wMode === "percent" ? (percent === null ? remainingLabel : percentLabel)
+        : remainingLabel + ' \u00b7 ' + percentLabel;
+      const subLabel = [group.sub, count].filter(Boolean).join(" \u00b7 ");
+      return (
+        '<div class="group' + (collapsed ? " collapsed" : "") + '" data-key="' + group.key + '">' +
+          '<div class="group-card">' +
+            '<div class="arrow">' + (collapsed ? "\u25b8" : "\u25be") + '</div>' +
+            '<div class="group-info"><div class="group-name">' + group.label + '</div><div class="group-meta">' + subLabel + '</div></div>' +
+            '<div class="group-bar">' +
+              '<div class="group-meta" style="text-align:right;margin-bottom:2px;">' + wLabel + '</div>' +
+              '<div class="group-bar-track"><div class="group-bar-fill ' + progressClass(percent) +
+                '" style="width:' + (percent === null ? 0 : percent) + '%"></div></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="group-items">' + group.items.map(spoolRowHtml).join("") + '</div>' +
+        '</div>'
+      );
+    }
+
+    const collapsedGroups = new Set();
+
+    function renderGrouped(spools, mode) {
+      const groups = new Map();
+      spools.forEach(function (s) {
+        const info = groupKeyFor(s, mode);
+        if (!groups.has(info.key)) groups.set(info.key, { key: info.key, label: info.label, sub: info.sub, items: [] });
+        groups.get(info.key).items.push(s);
+      });
+      const ordered = [...groups.values()].sort(function (a, b) {
+        if (mode === "location" && b.items.length !== a.items.length) {
+          return b.items.length - a.items.length;
+        }
+        return a.label.toLowerCase().localeCompare(b.label.toLowerCase());
+      });
+      listEl.innerHTML = ordered.map(function (group) {
+        return groupRowHtml(group, collapsedGroups.has(group.key));
+      }).join("");
+      listEl.querySelectorAll(".group-card").forEach(function (header) {
+        header.addEventListener("click", function () {
+          const groupEl = header.closest(".group");
+          const key = groupEl.dataset.key;
+          if (collapsedGroups.has(key)) collapsedGroups.delete(key); else collapsedGroups.add(key);
+          groupEl.classList.toggle("collapsed");
+          header.querySelector(".arrow").innerHTML = collapsedGroups.has(key) ? "&#9656;" : "&#9662;";
+        });
+      });
+    }
+
+    function applyFilters() {
+      filterLabel();
+      const query = searchEl.value.trim().toLowerCase();
+      const material = materialEl.value;
+      const vendor = vendorEl.value;
+      const filtered = allSpools.filter(function (s) {
+        const filament = s.filament || {};
+        const vendorObj = filament.vendor || {};
+        if (material && filament.material !== material) return false;
+        if (vendor && vendorObj.name !== vendor) return false;
+        if (query) {
+          const haystack = [filament.name, filament.material, vendorObj.name]
+            .filter(Boolean).join(" ").toLowerCase();
+          if (!haystack.includes(query)) return false;
+        }
+        return true;
+      });
+      statusEl.className = "";
+      if (window.navCount) navCount(allSpools.length);
+      statusEl.textContent = filtered.length + " of " + allSpools.length + " spool" +
+        (allSpools.length === 1 ? "" : "s") + (syncedAt ? " · Synced " + syncedAt : "");
+      filtered.sort(function (a, b) {
+        return compareSpools(a, b, sortKeyEl.value, sortDir) ||
+          (sortKeyEl.value === "plate" ? compareSpools(a, b, "remaining", "asc") : 0);
+      });
+      if (filtered.length === 0) {
+        listEl.innerHTML = '<div class="empty">No spools match this filter.</div>';
+        return;
+      }
+      const groupMode = groupKeyEl.value;
+      if (groupMode === "none") {
+        listEl.innerHTML = filtered.map(spoolRowHtml).join("");
+      } else {
+        renderGrouped(filtered, groupMode);
+      }
+    }
+
+    let lastSpools = "", liveAsked = false;
+    function render(payload) {
+      const key = payload.ok ? JSON.stringify(payload) : "";
+      if (key && key === lastSpools) return;
+      lastSpools = key;
+      if (window.navSrc) navSrc(payload);
+      if (!payload.ok) {
+        statusEl.textContent = payload.error || "Unknown error";
+        statusEl.className = "error";
+        listEl.innerHTML = "";
+        if (window.navCount) navCount(0);
+        return;
+      }
+      allSpools = payload.spools || [];
+      computeDupes();
+      if (typeof payload.low_stock_grams === "number") lowStockGrams = payload.low_stock_grams;
+      if (typeof payload.show_cart === "boolean") cart = payload.show_cart;
+      canEdit = payload.can_edit === true;
+      document.getElementById("add-spool").hidden = !canEdit;
+      if (Array.isArray(payload.printers)) cfg = payload.printers;
+      if (typeof payload.show_printer_tab === "boolean") showTab = payload.show_printer_tab;
+      liveOn = payload.live_ok === true;
+      if (liveOn && !liveAsked) { liveAsked = true; orca.postMessage({ type: "live" }); }
+      if (payload.usage) setUsage(payload.usage);
+      if (payload.progress) progress = payload.progress;
+      if (payload.stats) stats = payload.stats;
+      sst = payload.sst || {}; sign = payload.sign || "";
+      if (liveOn) pollLive();
+      populateFilterOptions();
+      buildPrinters();
+      updateTabs();
+      renderPrinters();
+      applyFilters();
+    }
+
+    orca.onMessage(function (data) {
+      if (data && data.type === "spools") {
+        render(data);
+      } else if (data && data.type === "plate") {
+        setPlate(data);
+      } else if (data && data.type === "plate_clear") {
+        setPlate(null);
+      } else if (data && data.type === "usage") {
+        setUsage(data.usage, true);
+        if (!statsEl.hidden) askStats();
+      } else if (data && data.type === "stats") {
+        if (data.stats.period === stPeriod) { stData = data.stats; renderStats(); }
+      } else if (data && data.type === "printer_test") {
+        tests[data.id] = '<span class="' + (data.ok ? "ok" : "bad") + '">' + (data.ok ? "✓" : "✕") + '</span> ' + esc(data.text || "") +
+          (data.books ? '<span class="kchip">' + (data.text.indexOf("OctoPrint") === 0 ? "Spoolman Plugin Found" : "Moonraker Is Linked to Spoolman") + '</span>' : "");
+        const box = amsList.querySelector('.linkform .ktest');
+        if (box && linkOpen === data.id) box.innerHTML = tests[data.id];
+      } else if (data && data.type === "heads") {
+        heads = data.heads;
+        if (Array.isArray(data.printers) && !picking && !renaming) cfg = data.printers;
+        renderPrinters();
+      } else if (data && data.type === "live") {
+        const key = JSON.stringify(data.live, function (k, v) {
+          return k === "age" ? v > 180 : k === "job" && v ? [v.state, v.tray] : v;
+        });
+        liveData = data.live;
+        const uk = JSON.stringify(data.usage) + liveOn + new Date().toDateString();
+        if (data.usage && uk !== usageKey) { usageKey = uk; setUsage(data.usage); }
+        const grew = cfsSize();
+        if (dropPins() || grew) savePrinters();
+        if (key !== liveKey && !picking && !renaming && !linkOpen) { liveKey = key; renderPrinters(); }
+        renderProgress();
+      } else if (data && data.type === "sync_done") {
+        syncDone(data);
+      } else if (data && data.type === "preset_warn") {
+        setPresetWarn(data.msg || "", data.key || "", data.fids, data.sids);
+      }
+    });
+
+    let syncedAt = "", syncTimer = 0, noteTimer = 0;
+    const syncBtn = document.getElementById("sync-btn"), syncNote = document.getElementById("sync-note");
+    const SY_ICONS = { ok: '<path d="M20 6 9 17l-5-5"/>', warn: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/>', bad: '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>' };
+    function syncBusy(on) {
+      syncBtn.classList.toggle("busy", on);
+      syncBtn.disabled = on;
+      syncBtn.querySelector("span").textContent = on ? "Syncing…" : "Sync";
+    }
+    function syncMsg(kind, html) {
+      clearTimeout(noteTimer);
+      syncNote.className = "sync-note" + (kind === "ok" ? "" : " " + kind);
+      syncNote.querySelector("svg").innerHTML = SY_ICONS[kind];
+      syncNote.querySelector("span").innerHTML = html;
+      syncNote.hidden = false;
+      if (kind === "ok") noteTimer = setTimeout(function () { syncNote.hidden = true; }, 6000);
+    }
+    function syncDone(d) {
+      clearTimeout(syncTimer);
+      syncBusy(false);
+      if (!d.ok) { syncMsg("bad", "Couldn&#39;t sync with " + esc(d.src) + ": " + esc(d.err || "unknown error")); return; }
+      syncedAt = d.time;
+      applyFilters();
+      if (d.usage) setUsage(d.usage);
+      const bits = [d.n + " spool" + (d.n === 1 ? "" : "s") + " from " + esc(d.src)];
+      if (d.pn && !d.perr) bits.push(d.pn + " preset" + (d.pn === 1 ? "" : "s") + " reloaded");
+      if (d.sent) bits.push(d.sent + " booking" + (d.sent === 1 ? "" : "s") + " sent");
+      const warn = [];
+      if (d.perr) warn.push("Presets weren&#39;t reloaded: " + esc(d.perr.replace("Sync Now", "Sync")));
+      if (d.left) warn.push(d.left + " booking" + (d.left === 1 ? "" : "s") + " still couldn&#39;t reach Spoolman. " + (d.left === 1 ? "It stays" : "They stay") + " in Recent Bookings on the Printer tab.");
+      syncMsg(warn.length ? "warn" : "ok", "Synced at " + esc(d.time) + " · " + bits.join(" · ") + (warn.length ? "<br>" + warn.join("<br>") : ""));
+    }
+    syncBtn.addEventListener("click", function () {
+      if (syncBtn.disabled) return;
+      syncBusy(true);
+      syncNote.hidden = true;
+      orca.postMessage({ type: "sync" });
+      syncTimer = setTimeout(function () { syncBusy(false); syncMsg("bad", "Sync didn&#39;t finish. Check the Spoolio log, then try again."); }, 90000);
+    });
+    syncNote.querySelector("button").addEventListener("click", function () { clearTimeout(noteTimer); syncNote.hidden = true; });
+
+    let presetWarnKey = "";
+    let presetWarnDismissed = "";
+    let warnFids = new Set();
+    let warnSids = new Set();
+    function setPresetWarn(msg, key, fids, sids) {
+      const box = document.getElementById("preset-warn");
+      const txt = document.getElementById("pw-txt");
+      presetWarnKey = key || "";
+      const nextFids = new Set(Array.isArray(fids) ? fids : []);
+      const nextSids = new Set(Array.isArray(sids) ? sids : []);
+      const changed = nextFids.size !== warnFids.size || nextSids.size !== warnSids.size ||
+        [...nextFids].some(function (id) { return !warnFids.has(id); }) ||
+        [...nextSids].some(function (id) { return !warnSids.has(id); });
+      warnFids = nextFids;
+      warnSids = nextSids;
+      if (changed && allSpools.length) applyFilters();
+      if (!msg || (presetWarnKey && presetWarnKey === presetWarnDismissed)) {
+        box.hidden = true;
+        txt.textContent = "";
+        return;
+      }
+      txt.textContent = msg;
+      box.hidden = false;
+    }
+
+    let sst = {}, sign = "";
+    const hc = document.createElement("div");
+    hc.id = "shc"; hc.hidden = true;
+    (document.getElementById("view-main") || document.body).appendChild(hc);
+    let hcT = null, hcFor = null;
+    const DAY = 86400000;
+    const hcDate = function (t) { return new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" }); };
+    function hcAgo(t) {
+      const d = Date.now() - t;
+      if (d < 3600000) return d < 120000 ? "Just now" : Math.round(d / 60000) + " min ago";
+      if (d < DAY) return Math.round(d / 3600000) + " h ago";
+      const n = Math.round(d / DAY);
+      return n <= 1 ? "Yesterday" : n + " days ago";
+    }
+    function hcIn(t) {
+      const n = Math.round((t - Date.now()) / DAY);
+      return n < 0 ? (n === -1 ? "1 day overdue" : -n + " days overdue") : n === 0 ? "Today" : n === 1 ? "Tomorrow" : "in " + n + " days";
+    }
+    const hcX = function (v) { if (typeof v !== "string") return v; try { return JSON.parse(v); } catch (e) { return v; } };
+    const hcS = function (t) { return '<span>' + esc(t) + '</span>'; };
+    function hcDark(c) {
+      const m = /^#?([0-9a-f]{6})$/i.exec(String(c || ""));
+      if (!m) return false;
+      const n = parseInt(m[1], 16);
+      return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 < 0.2;
+    }
+    const hcC = function (c) { const v = String(c || "").replace(/^#/, ""); return /^[0-9a-f]{6}$/i.test(v) ? "#" + v : "#888"; };
+    const hcK = function (t, r) { return '<div class="k">' + hcS(t) + (r || "") + '</div>'; };
+    function hcBurn(st, left) {
+      const W = 348, H = 78, now = Date.now(), t0 = now - 60 * DAY;
+      const total = st.pts.reduce(function (a, p) { return a + p[1]; }, 0);
+      let v = left + total;
+      const pts = [[t0, v]];
+      st.pts.forEach(function (p) { v -= p[1]; pts.push([Math.max(t0, p[0] * 1000), v]); });
+      pts.push([now, left]);
+      const rate = st.r30 / 30, out = rate > 0 && left > 0 ? now + left / rate * DAY : 0;
+      const t1 = out ? Math.min(out, now + 60 * DAY) : now, end = out ? Math.max(0, left - rate * (t1 - now) / DAY) : left;
+      const max = Math.max(1, pts[0][1]);
+      const x = function (t) { return (4 + (t - t0) / (t1 - t0) * (W - 8)).toFixed(1); }, y = function (g) { return (6 + (1 - g / max) * (H - 18)).toFixed(1); };
+      const line = pts.map(function (p, i) { return (i ? "L" : "M") + x(p[0]) + " " + y(p[1]); }).join(" ");
+      const tx = function (px, a, t) { return '<text x="' + px + '" y="' + (H - 1) + '" font-size="9.5" fill="currentColor" opacity=".5" text-anchor="' + a + '">' + esc(t) + '</text>'; };
+      return '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '"><defs><linearGradient id="shcg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--orca-accent)" stop-opacity=".28"/><stop offset="1" stop-color="var(--orca-accent)" stop-opacity="0"/></linearGradient></defs>' +
+        '<line x1="4" x2="' + (W - 4) + '" y1="' + (H - 12) + '" y2="' + (H - 12) + '" stroke="currentColor" stroke-opacity=".12"/>' +
+        '<path d="' + line + ' L ' + x(now) + ' ' + (H - 12) + ' L ' + x(t0) + ' ' + (H - 12) + ' Z" fill="url(#shcg)"/>' +
+        '<path d="' + line + '" fill="none" stroke="var(--orca-accent)" stroke-width="2" stroke-linejoin="round"/>' +
+        (out ? '<path d="M ' + x(now) + ' ' + y(left) + ' L ' + x(t1) + ' ' + y(end) + '" stroke="var(--orca-accent)" stroke-width="1.5" stroke-dasharray="3 4" opacity=".7"/>' +
+          '<circle cx="' + x(t1) + '" cy="' + y(end) + '" r="3" fill="none" stroke="var(--orca-accent)" stroke-width="1.5"/>' : "") +
+        '<circle cx="' + x(now) + '" cy="' + y(left) + '" r="3.5" fill="var(--orca-accent)"/>' +
+        tx(4, "start", hcDate(t0)) + (x(now) < W - 40 ? tx(x(now), "middle", "Today") : tx(W - 4, "end", "Today")) + (out && x(t1) - x(now) > 60 ? tx(W - 4, "end", hcDate(t1)) : "") + '</svg>';
+    }
+    function hcDonut(parts) {
+      const R = 30, C = 2 * Math.PI * R, sum = parts.reduce(function (a, p) { return a + p[1]; }, 0);
+      let off = 0;
+      const segs = parts.map(function (p) {
+        const l = p[1] / sum * C, s = '<circle r="' + R + '" cx="40" cy="40" fill="none" stroke="' + p[2] + '" stroke-width="10" stroke-dasharray="' + Math.max(0.5, l - 1.5).toFixed(1) + ' ' + C.toFixed(1) + '" stroke-dashoffset="' + (-off).toFixed(1) + '" transform="rotate(-90 40 40)"/>';
+        off += l; return s;
+      }).join("");
+      return '<svg width="80" height="80" viewBox="0 0 80 80">' + segs + '<text x="40" y="40" text-anchor="middle" font-size="13" font-weight="650" fill="currentColor">' + Math.round(parts[0][1] / sum * 100) + '%</text>' +
+        '<text x="40" y="52" text-anchor="middle" font-size="8.5" fill="currentColor" opacity=".55">model</text></svg>';
+    }
+    function hcHtml(s) {
+      const f = s.filament || {}, st = sst[String(s.id)] || null, main = swatchMain(f), now = Date.now();
+      const left = typeof s.remaining_weight === "number" ? Math.max(0, s.remaining_weight) : null;
+      const at = Date.parse(String(hcX((s.extra || {}).last_dried) || "").replace(" ", "T"));
+      const every = parseInt(hcX((f.extra || {}).dry_days), 10), mat = f.material || "";
+      const due = at && every > 0 ? at + every * DAY : 0, late = due && due < now;
+      const lu = st && st.last ? st.last.t * 1000 : Date.parse(s.last_used || "") || 0;
+      const rate = st && st.r30 > 0 ? st.r30 / 30 : 0;
+      const out = rate && left > 0 ? now + left / rate * DAY : 0;
+      const pill = late ? ["a", "Drying overdue"] : st && st.w7 ? ["g", st.w7 === 1 ? "Busy · 1 print this week" : "Busy · " + st.w7 + " prints this week"] : lu ? ["m", "No prints this week"] : ["m", "Not used yet"];
+      let h = '<div class="hd"><span class="dot" style="background:' + main + '"></span><span class="nm">' + esc(f.name || ("Spool #" + s.id)) + '</span><span class="pill ' + pill[0] + '">' + esc(pill[1]) + '</span></div>';
+      const dry = at || every > 0 ? '<div class="sec">' + hcK("Drying", every > 0 ? '<span class="m">' + hcS((mat ? mat + ", every " : "Every ") + every + " days") + '</span>' : "") +
+        (due ? '<div class="bar"><i style="width:' + Math.max(3, Math.min(100, (now - at) / (due - at) * 100)).toFixed(0) + '%;background:' + (late ? "#e0a030" : "#4caf7a") + '"></i></div>' +
+          '<div class="m sm sb">' + hcS("Dried " + hcDate(at)) + (late ? '<span class="a">' + hcS(hcIn(due)) + '</span>' : '<span>' + hcS("Due") + ' ' + hcS(hcIn(due)) + '</span>') + '</div>'
+          : '<div class="m sm" style="margin-top:5px">' + (at ? hcS("Dried " + hcDate(at)) + ' · ' + hcS("Set Dry Every on the filament to see when it's due again.") : hcS("Not dried yet")) + '</div>') + '</div>' : "";
+      if (late) h += dry;
+      if (st && st.pts.length && left !== null) {
+        h += '<div class="sec">' + hcK("Remaining Over Time", out ? '<b>' + hcS("Empty around " + hcDate(out)) + '</b>' : "") + hcBurn(st, left) +
+          '<div class="m sm" style="margin-top:3px">' + hcS(rate ? "About " + formatWeight(rate * 7) + " a week over the last 30 days" : "No use in the last 30 days") + '</div></div>';
+      } else {
+        h += '<div class="sec">' + hcK("Remaining Over Time") + '<div class="m" style="font-size:11.5px;padding:6px 0 2px">' +
+          hcS(st ? "No prints in the last 60 days." : "Spoolio hasn't booked a print to this spool yet. The trend and Where It Went fill in after the first one.") + '</div></div>';
+      }
+      const cols = [];
+      const w = st ? st.wst : [0, 0, 0, 0];
+      if (w.some(function (v) { return v > 0; })) {
+        const parts = [["Model", w[0], "#2bb59a"], ["Support", w[1], "#e0a030"], ["Purge", w[2], "#d9534f"], ["Calibration", w[3], "#7a8cff"]].filter(function (p, i) { return !i || p[1] > 0; });
+        cols.push('<div>' + hcK("Where It Went") + '<div class="dn">' + hcDonut(parts) + '<div class="lg">' + parts.map(function (p) {
+          return '<div><i style="background:' + p[2] + '"></i>' + hcS(p[0]) + '<span>' + esc(formatWeight(p[1])) + '</span></div>';
+        }).join("") + '</div></div></div>');
+      }
+      if (st && st.mix.length && st.last) {
+        const tot = st.mix.reduce(function (a, r) { return a + r.g; }, 0) || 1, me = st.mix.filter(function (r) { return String(r.sp) === String(s.id); }).reduce(function (a, r) { return a + r.g; }, 0);
+        const oth = st.mix.filter(function (r) { return String(r.sp) !== String(s.id); }).map(function (r) {
+          const o = allSpools.find(function (x) { return String(x.id) === String(r.sp); });
+          return o && o.filament && o.filament.name || r.l || "#" + r.sp;
+        }).filter(function (n, i, a) { return a.indexOf(n) === i; });
+        cols.push('<div>' + hcK("Last Print Mix") + '<div class="pn">' + esc(st.last.name || "Print") + '</div><div class="stack">' + st.mix.map(function (r) {
+          return '<i style="flex:' + Math.max(1, r.g) + ';background:' + hcC(r.c) + (hcDark(r.c) ? ';box-shadow:inset 0 0 0 1px #666' : "") + '"></i>';
+        }).join("") + '</div><div class="m sm cl">' + hcS("This spool:") + ' <b>' + Math.round(me / tot * 100) + '%</b>' + (oth.length ? ' · ' + hcS("with " + oth.join(", ")) : "") + '</div></div>');
+      }
+      if (cols.length) h += '<div class="sec"><div class="' + (cols.length > 1 ? "two" : "") + '">' + cols.join("") + '</div></div>';
+      if (!late) h += dry;
+      const ev = [];
+      if (st && st.last) {
+        const l = st.last, res = l.res === "cancelled" ? "Cancelled" + (typeof l.pct === "number" && l.pct < 100 ? " at " + l.pct + "%" : "") : l.res === "failed" ? "Failed" : "";
+        ev.push({ t: lu, h: '<b>' + esc(l.name || "Print") + '</b><span class="d m">' + [l.printer, formatWeight(l.g)].filter(Boolean).map(esc).join(" · ") + (res ? ' · <span class="a">' + hcS(res) + '</span>' : "") + '</span><span class="r m">' + hcS(hcAgo(lu)) + '</span>' });
+      } else if (lu) {
+        ev.push({ t: lu, h: '<b>' + hcS("Last used") + '</b><span class="d m">' + esc(hcDate(lu)) + '</span><span class="r m">' + hcS(hcAgo(lu)) + '</span>' });
+      }
+      if (at) ev.push({ t: at, h: '<b>' + hcS("Dried") + '</b><span class="d m">' + esc(hcDate(at)) + '</span><span class="r m">' + hcS(hcAgo(at)) + '</span>' });
+      ev.sort(function (a, b) { return b.t - a.t; });
+      let fut = "";
+      if (due && (!out || due <= out)) fut = '<div class="ev f"><b>' + hcS("Dry again") + '</b><span class="d m">' + esc(hcDate(due)) + '</span><span class="r' + (late ? " a" : "") + '">' + hcS(hcIn(due)) + '</span></div>';
+      else if (out) fut = '<div class="ev f"><b>' + hcS("Runs out") + '</b><span class="d m">' + esc(hcDate(out)) + '</span><span class="r">' + hcS(hcIn(out)) + '</span></div>';
+      if (ev.length || fut) h += '<div class="sec">' + hcK("Timeline") + '<div class="tl">' + ev.map(function (e, i) { return '<div class="ev' + (i ? "" : " n") + '">' + e.h + '</div>'; }).join("") + fut + '</div></div>';
+      const n = st ? st.n : 0, ft = [["Prints", String(n)], ["Success", n ? Math.round(st.ok / n * 100) + "%" : "-"], ["Avg Print", n ? formatWeight(st.g / n) : "-"]];
+      const idle = lu ? Math.floor((now - lu) / DAY) : -1;
+      const last = st && st.co.length ? '<div><span class="m">' + hcS("Often With") + '</span><div class="sw">' + st.co.map(function (c) {
+        const o = allSpools.find(function (x) { return String(x.id) === c[0]; });
+        return '<i style="background:' + (o ? swatchMain(o.filament || {}) : hcC(c[1])) + '"></i>';
+      }).join("") + '</div></div>' : '<div><span class="m">' + hcS("Idle For") + '</span><b>' + (idle < 0 ? "-" : hcS(idle < 1 ? "Today" : idle === 1 ? "1 day" : idle + " days")) + '</b></div>';
+      return h + '<div class="ft">' + ft.map(function (x) { return '<div><span class="m">' + hcS(x[0]) + '</span><b>' + esc(x[1]) + '</b></div>'; }).join("") + last + '</div>';
+    }
+    function hcHide() { clearTimeout(hcT); hcT = null; hcFor = null; hc.classList.remove("on"); hc.hidden = true; }
+    function hcShow(card) {
+      const s = allSpools.find(function (x) { return String(x.id) === card.dataset.sid; });
+      if (!s) return;
+      hc.innerHTML = hcHtml(s); hc.hidden = false;
+      const b = card.getBoundingClientRect(), w = hc.offsetWidth, h = hc.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
+      let x = b.left + b.width / 2 > vw / 2 ? b.right - w - 12 : b.left + 12, y = b.bottom + 8;
+      if (y + h > vh - 8) y = b.top - h - 8 >= 8 ? b.top - h - 8 : Math.max(8, vh - h - 8);
+      hc.style.left = Math.max(8, Math.min(x, vw - w - 8)) + "px"; hc.style.top = y + "px";
+      requestAnimationFrame(function () { hc.classList.add("on"); });
+    }
+    listEl.addEventListener("mouseover", function (e) {
+      if (!show.hover) return;
+      const card = e.target.closest(".spool-card[data-sid]");
+      if (!card || card === hcFor) return;
+      hcHide(); hcFor = card;
+      hcT = setTimeout(function () { if (hcFor === card) hcShow(card); }, 2500);
+    });
+    listEl.addEventListener("mouseout", function (e) {
+      const card = e.target.closest(".spool-card[data-sid]");
+      if (card && !card.contains(e.relatedTarget)) hcHide();
+    });
+    window.addEventListener("scroll", hcHide, true);
+    window.addEventListener("blur", hcHide);
+    listEl.addEventListener("click", function (e) {
+      hcHide();
+      const btn = e.target.closest(".spool-cart");
+      if (btn) {
+        orca.postMessage({ type: "order", query: decodeURIComponent(btn.dataset.q) });
+      }
+      const ed = e.target.closest(".spool-edit");
+      const sp = ed && allSpools.find(function (s) { return String(s.id) === ed.dataset.id; });
+      if (sp && window.__spoolioEdit) window.__spoolioEdit(sp);
+    });
+    document.getElementById("add-spool").addEventListener("click", function () {
+      if (window.__spoolioEdit) window.__spoolioEdit(null);
+    });
+
+    searchEl.addEventListener("input", applyFilters);
+    materialEl.addEventListener("change", applyFilters);
+    vendorEl.addEventListener("change", applyFilters);
+    groupKeyEl.addEventListener("change", applyFilters);
+    sortKeyEl.addEventListener("change", function () {
+      if (sortKeyEl.value !== "plate") lastSort = sortKeyEl.value;
+      applyFilters();
+    });
+    sortDirBtn.addEventListener("click", function () {
+      sortDir = sortDir === "asc" ? "desc" : "asc";
+      sortDirBtn.innerHTML = sortDir === "asc" ? "&#9650;" : "&#9660;";
+      applyFilters();
+    });
+
+    document.getElementById("settings-btn").addEventListener("click", function () {
+      orca.postMessage({ type: "settings" });
+    });
+    document.getElementById("pw-open").addEventListener("click", function () {
+      orca.postMessage({ type: "open_spoolman" });
+    });
+    document.getElementById("pw-dim").addEventListener("click", function () {
+      presetWarnDismissed = presetWarnKey;
+      setPresetWarn("", presetWarnKey);
+    });
+    fToggle.addEventListener("click", function () { setFilters(fPanel.hidden); });
+    try { setFilters(localStorage.getItem("spoolio.filters") === "1"); } catch (err) { setFilters(false); }
+    document.getElementById("plate-recheck").addEventListener("click", function () {
+      orca.postMessage({ type: "plate_recheck" });
+    });
+    document.getElementById("plate-dismiss").addEventListener("click", function () {
+      setPlate(null);
+      orca.postMessage({ type: "plate_dismiss" });
+    });
+
+    // Ask for data on load rather than relying on a push landing in time.
+    orca.postMessage({ type: "ready" });
+
+    let missed = false;
+    function away() {
+      return document.hidden || !!document.querySelector("#view-main.view-hidden");
+    }
+    setInterval(function () {
+      if (away()) { missed = true; return; }
+      orca.postMessage({ type: "refresh" });
+    }, __REFRESH_MS__);
+    setInterval(function () {
+      if (missed && !away()) { missed = false; orca.postMessage({ type: "refresh" }); }
+    }, 5000);
+  </script>
+</body>
+</html>
