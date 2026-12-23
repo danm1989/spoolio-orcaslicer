@@ -309,6 +309,19 @@ def psnap() -> None:
         log.exception("Couldn't read OrcaSlicer's presets")
 
 
+_snapped = threading.Event()
+
+
+def _ask_snap() -> bool:
+    """From a worker: has the page call back on OrcaSlicer's thread, where psnap can read what's missing."""
+    page = _plate["page"]
+    if page is None:
+        return False
+    _snapped.clear()
+    page.post_message({"type": "ps_poke"})
+    return _snapped.wait(5)
+
+
 def _ppar(pb) -> dict:
     """User printer presets -> the system printer they inherit, which OrcaSlicer also matches compatible_printers against."""
     out = {}
@@ -372,12 +385,20 @@ def _mtype(mat: object, types: set, sfx: bool = False) -> str:
     return m
 
 
+def _same_ven(a: str, b: str) -> bool:
+    """ "Bambu" and "Bambu Lab" are one brand."""
+    a, b = (re.findall(r"\w+", x.lower()) for x in (a, b))
+    n = min(len(a), len(b))
+    return n > 0 and a[:n] == b[:n]
+
+
 def _base(bases: list[dict], f: dict, names: list[str], pick: str = "", sfx: bool = False) -> str:
     mat = _mtype(f.get("material"), {b["t"] for b in bases}, sfx)
-    ven = str((f.get("vendor") or {}).get("name") or "").lower()
-    words = [w for w in re.findall(r"[a-z+]{3,}", str(f.get("name") or "").lower()) if w != mat.lower()]
+    ven = str((f.get("vendor") or {}).get("name") or "")
+    words = [w for w in re.findall(r"[a-z+]{3,}|\bhf\b", str(f.get("name") or "").lower()) if w != mat.lower()]
     par = _snap.get("par") or {}
     ns = set(names) | {par[n] for n in names if n in par}
+    n04 = {n for n in ns if _nsz(n) == "0.4"}
     best, top = "", None
     for b in bases:
         if b["t"] != mat or (b["cp"] and not b["cp"] & ns):
@@ -387,10 +408,12 @@ def _base(bases: list[dict], f: dict, names: list[str], pick: str = "", sfx: boo
             if b["n"].split("@")[0].strip() == pick and (not best or b["cp"]):
                 best = b["n"]
             continue
-        s = (4 if b["cp"] else 0) + (3 if ven and b["v"] == ven else 0) + ("generic" in b["n"].lower())
-        s += sum(w in b["n"].lower() for w in words)
-        if top is None or (s, -len(b["n"])) > top:
-            best, top = b["n"], (s, -len(b["n"]))
+        bn = b["n"].lower()
+        s = (4 if b["cp"] else 0) + (3 if _same_ven(ven, b["v"]) else 0) + ("generic" in bn) + sum(w in bn for w in words)
+        # On a tie: one that suits the 0.4 nozzle, then a plain one over another brand's or a special one.
+        k = (s, not b["cp"] or bool(b["cp"] & n04), "generic" in bn or "basic" in bn, -len(bn))
+        if top is None or k > top:
+            best, top = b["n"], k
     return best or (_base(bases, f, names, sfx=sfx) if pick else "")
 
 
@@ -551,11 +574,13 @@ def build_presets(c: dict, spools: list, only: str = "",
             bk: dict = {}
             for x in nz:
                 bk.setdefault(_nsz(x), []).append(x)
-            split = len(bk) > 1 and bool(_os_sizes(osm, pns) & set(bk))
+            # One preset per nozzle size when the sizes have their own base presets or saved values.
+            bs = {sz: _base(bases, f, cp, pick, c["sfx"]) or base for sz, cp in bk.items()} if len(bk) > 1 else {}
+            split = len(set(bs.values())) > 1 or bool(bs and _os_sizes(osm, pns) & set(bk))
             parts = list(bk.items()) if split else [(next(iter(bk)) if len(bk) == 1 else "", nz)]
             base0 = base
             for sz, cp in parts:
-                base = (_base(bases, f, cp, pick, c["sfx"]) or base0) if split else base0
+                base = bs[sz] if split else base0
                 # Without {name} in the pattern, what tells presets apart goes on the end.
                 ex = "" if has("name") else lb[len(raw[id(sp)]):]
                 sfx = ex + (f" @ {p['name']}" if tail else "") + (f" ({sz} nozzle)" if split and sz else "")
@@ -587,7 +612,11 @@ def build_presets(c: dict, spools: list, only: str = "",
                     d["filament_cost"] = [str(cost)]
                 own = _town(c)
                 extra_applied = _apply_orca_extras(d, sp, f, c["per"], base, own) if c["extra_map"] else {}
-                vnt = _nzs(_bval(base, "filament_extruder_variant"))
+                raw_vnt = _strs(_bval(base, "filament_extruder_variant"))
+                vnt = _nzs(";".join(raw_vnt))
+                # Without this list OrcaSlicer keeps only the first value of each per-nozzle setting.
+                if len(vnt) > 1:
+                    d["filament_extruder_variant"] = raw_vnt
                 osv = _apply_os(d, osm, pns, sz, base, set(), vnt)
                 out.append({"file": name + ".json", "json": d, "spool": sp, "printer": p, "cost": cost,
                             "extra": extra_applied, "os": osv, "size": sz, "pns": sorted(pns), "vnt": vnt})
@@ -602,7 +631,7 @@ def presets_sync(spools: list | None = None, force: bool = False) -> dict:
     if not (_psync.acquire(timeout=60) if force else _psync.acquire(blocking=False)):
         return dict(_pst)
     try:
-        for _ in range(2):
+        for _ in range(4):
             if _psync_once(spools, force):
                 break
         return dict(_pst)
@@ -627,7 +656,7 @@ def _ptext(p: Path) -> str:
 
 
 def _psync_once(spools: list | None, force: bool) -> bool:
-    """One sync; False when OrcaSlicer's user folder moved and it's worth another go."""
+    """One sync; False when it's worth another go: OrcaSlicer's user folder moved, or its missing values came in."""
     c = parse_presets(cfg().get("presets"))
     reload = _reload()
     if not reload or not _snap["ok"]:
@@ -658,7 +687,7 @@ def _psync_once(spools: list | None, force: bool) -> bool:
         es = build_presets(c, spools, skipped=skipped)
         if _snap["want"]:
             log.info("Preset sync waits for OrcaSlicer's values of %s", ", ".join(sorted(_snap["want"])))
-            return True
+            return not _ask_snap()
         files = {e["file"]: json.dumps(e["json"], indent=2) + "\n" for e in es}
         _pmap.clear()
         _pmap.update({e["json"]["name"]: e for e in es})
@@ -887,6 +916,9 @@ def _apply_orca_extras(d: dict, sp: dict, f: dict, per: str, bp: str, own: set =
         val = _extra_orca_val(ex[k])
         if val is None:
             continue
+        # "25,40,40" is one value per nozzle type.
+        if len(val) == 1 and not _orca_fits(base, val, k) and _orca_fits(base, xs := _cells(val[0]), k):
+            val = xs
         if not _orca_fits(base, val, k):
             log.warning("Spoolman extra field %s skipped: %r doesn't suit this OrcaSlicer setting", k, ex[k])
         else:

@@ -687,6 +687,8 @@
     } else if (m.type === "live" && pc.hidden && !document.getElementById("view-main").classList.contains("view-hidden")) {
       var n = canEdit && Array.isArray(m["new"]) ? m["new"].filter(function (x) { return !seen[x.uid]; })[0] : null;
       if (n) det(n); else if (Array.isArray(m.tune)) tunePrompt(m.tune);
+    } else if (m.type === "ps_poke") {
+      orca.postMessage({ type: "psnap" });
     } else if (m.type === "fs_poke") {
       orca.postMessage({ type: "fs_scan", from: "slice" });
     } else if (m.type === "fs" && pc.hidden) {

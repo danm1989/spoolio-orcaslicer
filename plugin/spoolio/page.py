@@ -476,8 +476,11 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
             data = json.loads(arg0) if isinstance(arg0, str) else arg0
             if not isinstance(data, dict):
                 return
-            if data.get("type") in ("ready", "refresh", "sync", "save", "presets_info", "presets_sync"):
+            if data.get("type") in ("ready", "refresh", "sync", "save", "presets_info", "presets_sync", "psnap"):
                 psnap()
+                _snapped.set()
+                if data["type"] == "psnap":
+                    return
             if data.get("view") == "settings":
                 self._on_settings(data)
                 return
@@ -846,7 +849,7 @@ from .plate import (
     send_heads,
     send_plate,
 )
-from .presets import _snap, parse_presets, presets_info, presets_sync, psnap
+from .presets import _snap, _snapped, parse_presets, presets_info, presets_sync, psnap
 from .printers import printer_state, save_printers
 from .spoolman import (
     _cur,
