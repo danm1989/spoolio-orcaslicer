@@ -484,6 +484,14 @@ def _pname(name: str) -> str:
     return n or "Filament"
 
 
+def _bbl(name: str, on: bool) -> str:
+    """OrcaSlicer's sidebar swaps a leading "Bambu" for the Bambu logo."""
+    if not on:
+        return name
+    m = re.match(r"bambu(\s+lab)?\b\s*", name, re.I)
+    return ("Bambu " + (name[m.end():] if m else name)).rstrip()
+
+
 def _in_use(spools: list) -> dict[str, set]:
     """Spool id to the printers it's loaded in, from the Printer tab and Live Link's RFID trays."""
     out: dict[str, set] = {}
@@ -548,6 +556,7 @@ def build_presets(c: dict, spools: list, only: str = "",
             label[id(sp)] = f"{x} #{sp['id']}" if c["per"] == "spool" and not has("spool") else x
     bases = _snap["bases"] if prs else []
     types = {b["t"] for b in bases}
+    bbl = {b["n"] for b in bases if b["v"] == "bambu lab" or b["n"].startswith("Bambu ")}
     out = []
     used: set = set()
     matched: set = set()
@@ -584,18 +593,19 @@ def build_presets(c: dict, spools: list, only: str = "",
                 # Without {name} in the pattern, what tells presets apart goes on the end.
                 ex = "" if has("name") else lb[len(raw[id(sp)]):]
                 sfx = ex + (f" @ {p['name']}" if tail else "") + (f" ({sz} nozzle)" if split and sz else "")
-                name = _pname(_pfill(pat, f, sp if sv else {}, lb, p["name"]) + sfx)
+                bb = base0 in bbl or base in bbl
+                name = _bbl(_pname(_pfill(pat, f, sp if sv else {}, lb, p["name"]) + sfx), bb)
                 n = 1
                 while name.casefold() in used:
                     n += 1
-                    name = _pname(_pfill(pat, f, sp if sv else {}, f"{lb} ({n})", p["name"]) + ("" if has("name") else f" ({n})") + sfx)
+                    name = _bbl(_pname(_pfill(pat, f, sp if sv else {}, f"{lb} ({n})", p["name"]) + ("" if has("name") else f" ({n})") + sfx), bb)
                 matched.add(key)
                 used.add(name.casefold())
                 d = {"type": "filament", "name": name, "from": "User", "version": PLUGIN_VERSION, "instantiation": "true",
                      "inherits": base,
                      "filament_settings_id": [name], "compatible_printers": cp, "compatible_printers_condition": ""}
                 tk = c["take"]
-                hx = _first_hex(f)
+                hx = _vivid_hex(f)
                 if hx and tk["colour"]:
                     d["default_filament_colour"] = ["#" + hx.upper()]
                 ven = (f.get("vendor") or {}).get("name")
@@ -931,6 +941,6 @@ def _apply_orca_extras(d: dict, sp: dict, f: dict, per: str, bp: str, own: set =
 from .live.common import _live, _live_lock
 from .plate import _plate
 from .printers import printers_cfg
-from .spoolman import CUR_SIGNS, _cur, _first_hex, _tag_ids, get_spools, spool_tags
+from .spoolman import CUR_SIGNS, _cur, _tag_ids, _vivid_hex, get_spools, spool_tags
 from .sync_all import _apply_os, _os, _os_of, _os_sizes, fs_label, fs_list, fs_show
 from .tuning import _town

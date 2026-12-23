@@ -105,11 +105,6 @@
   .spool-edit:hover { background: none; color: var(--orca-accent); }
   .spool-edit svg { width: 14px; height: 14px; }
   #add-spool { margin-left: auto; padding: 7px 14px; border-radius: 6px; font-size: 13px; font-weight: 700; }
-  #sync-btn { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 112px; padding: 7px 14px; border-radius: 6px; font-size: 13px; font-weight: 700; }
-  #sync-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-  #sync-btn.busy { opacity: .75; cursor: default; border-color: var(--orca-accent); }
-  #sync-btn.busy svg { animation: sy-spin .9s linear infinite; }
-  @keyframes sy-spin { to { transform: rotate(360deg); } }
   .sync-note { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 10px; padding: 8px 10px 8px 12px; border: 1px solid rgba(63, 185, 80, 0.4); border-radius: 8px; background: rgba(63, 185, 80, 0.1); color: #3fb950; font-size: 12px; line-height: 1.45; animation: pc-fade .2s ease-out; }
   .sync-note[hidden] { display: none; }
   .sync-note.warn { border-color: rgba(210, 153, 34, 0.45); background: rgba(210, 153, 34, 0.14); color: #e0a030; }
@@ -247,8 +242,6 @@
   #shc .ft > div + div { border-left: 1px solid color-mix(in srgb, var(--orca-fg) 8%, transparent); padding-left: 12px; }
   #shc .ft b { display: block; font-size: 13.5px; font-weight: 600; margin-top: 1px; white-space: nowrap; }
   #shc .ft > div > span { font-size: 10.5px; }
-  #shc .sw { display: flex; gap: 4px; margin-top: 5px; }
-  #shc .sw i { width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--orca-fg) 18%, transparent); }
   html.rm #shc, html.rm #shc.on { transition: none; transform: none; }
   #list.cols-2 > .group, #list.cols-2 > .empty { grid-column: 1 / -1; }
   #list.cols-2 .group.collapsed .group-items { display: none; }
@@ -2335,6 +2328,11 @@
       syncBtn.disabled = on;
       syncBtn.querySelector("span").textContent = on ? "Syncing…" : "Sync";
     }
+    // Lets the icon finish its turn, so a quick sync still shows.
+    function syncStop() {
+      const a = syncBtn.querySelector("svg").getAnimations()[0];
+      if (a) setTimeout(syncBusy, 900 - a.currentTime % 900, false); else syncBusy(false);
+    }
     function syncMsg(kind, html) {
       clearTimeout(noteTimer);
       syncNote.className = "sync-note" + (kind === "ok" ? "" : " " + kind);
@@ -2345,7 +2343,7 @@
     }
     function syncDone(d) {
       clearTimeout(syncTimer);
-      syncBusy(false);
+      syncStop();
       if (!d.ok) { syncMsg("bad", "Couldn&#39;t sync with " + esc(d.src) + ": " + esc(d.err || "unknown error")); return; }
       syncedAt = d.time;
       applyFilters();
@@ -2363,7 +2361,7 @@
       syncBusy(true);
       syncNote.hidden = true;
       orca.postMessage({ type: "sync" });
-      syncTimer = setTimeout(function () { syncBusy(false); syncMsg("bad", "Sync didn&#39;t finish. Check the Spoolio log, then try again."); }, 90000);
+      syncTimer = setTimeout(function () { syncStop(); syncMsg("bad", "Sync didn&#39;t finish. Check the Spoolio log, then try again."); }, 90000);
     });
     syncNote.querySelector("button").addEventListener("click", function () { clearTimeout(noteTimer); syncNote.hidden = true; });
 
@@ -2509,11 +2507,7 @@
       else if (out) fut = '<div class="ev f"><b>' + hcS("Runs out") + '</b><span class="d m">' + esc(hcDate(out)) + '</span><span class="r">' + hcS(hcIn(out)) + '</span></div>';
       if (ev.length || fut) h += '<div class="sec">' + hcK("Timeline") + '<div class="tl">' + ev.map(function (e, i) { return '<div class="ev' + (i ? "" : " n") + '">' + e.h + '</div>'; }).join("") + fut + '</div></div>';
       const n = st ? st.n : 0, ft = [["Prints", String(n)], ["Success", n ? Math.round(st.ok / n * 100) + "%" : "-"], ["Avg Print", n ? formatWeight(st.g / n) : "-"]];
-      const idle = lu ? Math.floor((now - lu) / DAY) : -1;
-      const last = st && st.co.length ? '<div><span class="m">' + hcS("Often With") + '</span><div class="sw">' + st.co.map(function (c) {
-        const o = allSpools.find(function (x) { return String(x.id) === c[0]; });
-        return '<i style="background:' + (o ? swatchMain(o.filament || {}) : hcC(c[1])) + '"></i>';
-      }).join("") + '</div></div>' : '<div><span class="m">' + hcS("Idle For") + '</span><b>' + (idle < 0 ? "-" : hcS(idle < 1 ? "Today" : idle === 1 ? "1 day" : idle + " days")) + '</b></div>';
+      const last = '<div><span class="m">' + hcS("Last Used") + '</span><b>' + (lu ? hcS(hcAgo(lu)) : "-") + '</b></div>';
       return h + '<div class="ft">' + ft.map(function (x) { return '<div><span class="m">' + hcS(x[0]) + '</span><b>' + esc(x[1]) + '</b></div>'; }).join("") + last + '</div>';
     }
     function hcHide() { clearTimeout(hcT); hcT = null; hcFor = null; hc.classList.remove("on"); hc.hidden = true; }

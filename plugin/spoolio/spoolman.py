@@ -137,12 +137,24 @@ def sm_version() -> str:
     return _ver["v"] if _ver["url"] == url else ""
 
 
+def _hexes(f: dict) -> list[str]:
+    m = f.get("multi_color_hexes") or f.get("color_hexes") or ""
+    return [h for h in map(_hex6, m if isinstance(m, list) else str(m).split(",")) if h]
+
+
 def _first_hex(f: dict) -> str:
-    c = f.get("color_hex")
-    if not c:
-        m = f.get("multi_color_hexes") or f.get("color_hexes") or ""
-        c = (m if isinstance(m, list) else str(m).split(","))[0] if m else ""
-    return _hex6(c)
+    cs, one = _hexes(f), _hex6(f.get("color_hex"))
+    return cs[0] if len(cs) > 1 or (cs and not one) else one
+
+
+def _vivid_hex(f: dict) -> str:
+    """OrcaSlicer shows one colour per preset, so black and blue is blue."""
+    def chroma(h):
+        v = [int(h[i:i + 2], 16) for i in (0, 2, 4)]
+        return max(v) - min(v)
+    cs = _hexes(f)
+    top = max(cs, key=chroma) if len(cs) > 1 else ""
+    return top if top and chroma(top) >= 32 else _first_hex(f)
 
 
 def _fil(f: dict) -> dict:

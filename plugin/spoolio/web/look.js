@@ -92,7 +92,7 @@
         '<div class="field-label">Show on Each Card:</div><div class="ck-grid">' +
           ck("tag", "Manufacturer Tag") + ck("mat", "Material") + ck("hex", "Colour Code") + ck("dia", "Diameter") + ck("loc", "Location") + ck("rfid", "RFID Chip") + ck("cart", "Cart Button") + '</div>' +
         '<div class="hint" style="margin-top:4px">The cart button only shows on low spools.</div>' +
-        '<div class="field-label" style="margin-top:14px">Spool Stats:</div>' + ck("hover", "Show Stats When Hovering a Spool") +
+        '<div class="field-label" style="margin-top:14px">Spool Stats:</div>' + ck("hover", "Show Stats Tooltip") +
         '<div class="hint" style="margin-top:4px">Shows usage trends, drying and recent prints when you rest the pointer on a spool. Turn it off to keep the plain tooltip.</div>' +
       '</div><div class="srow-r"><div class="label">Preview</div><div id="cd-prev"></div></div></div></div>' +
       '<div class="srow ap-pane"><h3><span class="emoji">⚖️</span>Configure Weights</h3><div class="srow-body"><div class="srow-l">' +

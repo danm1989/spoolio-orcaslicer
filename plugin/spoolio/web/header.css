@@ -54,7 +54,13 @@
   #app-header #sync-btn:hover { border-color: var(--orca-accent) !important; }
   #app-header #sync-btn { display: inline-flex !important; align-items: center; flex-direction: row; white-space: nowrap; width: auto; line-height: 1; }
   #app-header #sync-btn svg { width: 14px !important; height: 14px !important; flex-shrink: 0; fill: none !important; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-  #app-header #sync-btn.busy { border-color: var(--orca-accent) !important; }
+  #app-header #sync-btn { transition: transform .12s ease-out; }
+  #app-header #sync-btn:active { transform: scale(.94); }
+  #app-header #sync-btn.busy { border-color: var(--orca-accent) !important; cursor: default; }
+  #app-header #sync-btn.busy svg { color: var(--orca-accent); animation: sy-spin .9s linear infinite; }
+  @keyframes sy-spin { to { transform: rotate(360deg); } }
+  html.rm #app-header #sync-btn:active { transform: none; }
+  @media (prefers-reduced-motion: reduce) { #app-header #sync-btn { transition: none; transform: none !important; } #app-header #sync-btn.busy svg { animation: none; } }
   #app-header .icon-b.open { border-color: var(--orca-accent) !important; background: color-mix(in srgb, var(--orca-accent) 12%, transparent) !important; }
   #app-header .icon-b svg, #app-header #feedback svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   #nav-src .sd { position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: #3fb950; box-shadow: 0 0 0 2px var(--orca-bg); }

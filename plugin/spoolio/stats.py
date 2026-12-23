@@ -74,7 +74,7 @@ def hist_note(entry: dict, by_id: dict) -> None:
 
 
 def spool_stats() -> dict:
-    """Per spool, from the print history: counts, recent use, waste split, last print mix and spools used alongside."""
+    """Per spool, from the print history: counts, recent use, waste split and last print mix."""
     with _usage_lock:
         hist = hist_load(_read_c)
     out: dict = {}
@@ -85,7 +85,7 @@ def spool_stats() -> dict:
         cal = bool(e.get("cal")) or is_cal(e.get("name") or "")
         for r in rows:
             o = out.setdefault(str(r["spool"]), {"n": 0, "ok": 0, "w7": 0, "g": 0.0, "r30": 0.0, "pr": {}, "last": None,
-                                                 "pts": [], "wst": [0.0, 0.0, 0.0, 0.0], "mix": [], "co": {}})
+                                                 "pts": [], "wst": [0.0, 0.0, 0.0, 0.0], "mix": []})
             g = r["grams"]
             o["n"] += 1
             o["ok"] += e.get("result") == "finished"
@@ -104,10 +104,6 @@ def spool_stats() -> dict:
                 o["wst"][0] += g * (1 - r["ws"] - r["wp"])
             if e.get("printer"):
                 o["pr"][e["printer"]] = o["pr"].get(e["printer"], 0) + 1
-            for x in rows:
-                if x["spool"] != r["spool"]:
-                    k = str(x["spool"])
-                    o["co"][k] = [o["co"].get(k, [0])[0] + 1, x.get("colour") or ""]
             o["last"] = {"t": t, "name": e.get("name") or "", "printer": e.get("printer") or "",
                          "res": e.get("result") or "", "pct": e.get("pct"), "g": round(g, 1)}
             o["mix"] = [{"sp": x["spool"], "c": x.get("colour") or "", "g": round(x["grams"], 1), "l": x.get("label") or ""}
@@ -115,7 +111,6 @@ def spool_stats() -> dict:
     for o in out.values():
         o["g"], o["r30"] = round(o["g"], 1), round(o["r30"], 1)
         o["wst"] = [round(v, 1) for v in o["wst"]]
-        o["co"] = [[k, v[1]] for k, v in sorted(o["co"].items(), key=lambda kv: -kv[1][0])[:3]]
         o["pts"] = o["pts"][-120:]
     return out
 
