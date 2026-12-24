@@ -41,7 +41,7 @@ ORCA_INT = {
     "chamber_temperature", "chamber_temperatures", "support_material_interface_fan_speed", "internal_bridge_fan_speed",
     "ironing_fan_speed", "filament_cooling_moves", "chamber_minimal_temperature", "idle_temperature",
     "filament_flush_temp", "filament_flush_temp_fast", "filament_pre_cooling_temperature",
-    "filament_pre_cooling_temperature_nc"}
+    "filament_pre_cooling_temperature_nc", "required_nozzle_HRC"}
 ORCA_BOOL = {
     "filament_soluble", "filament_is_support", "filament_adaptive_volumetric_speed", "reduce_fan_stop_start_freq",
     "dont_slow_down_outer_wall", "slow_down_for_layer_cooling", "enable_overhang_bridge_fan", "activate_air_filtration",
@@ -49,5 +49,6 @@ ORCA_BOOL = {
     "adaptive_pressure_advance", "adaptive_pressure_advance_overhangs", "filament_multitool_ramming",
     "activate_chamber_temp_control", "long_retractions_when_ec", "filament_wipe", "filament_retract_when_changing_layer",
     "filament_long_retractions_when_cut"}
-ORCA_PCT = {"filament_shrink", "filament_shrinkage_compensation_z", "filament_ironing_flow", "filament_retract_before_wipe"}
+ORCA_PCT = {"filament_shrink", "filament_shrinkage_compensation_z", "filament_ironing_flow", "filament_retract_before_wipe",
+            "filament_retract_after_wipe", "filament_seam_gap"}
 DEC_RX = r"-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?"

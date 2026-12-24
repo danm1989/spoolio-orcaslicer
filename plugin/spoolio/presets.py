@@ -38,6 +38,7 @@ from .keys import (
     TEMP_PREVIEW_KEYS,
     TUNE,
 )
+from .orca_sets import ENUMS, SETS
 
 PRESET_ID = "spoolio"
 NOZZLE_RE = re.compile(r"\s*[(\-]?\s*\d+(?:\.\d+)?\s*(?:mm\s*)?nozzle\)?", re.I)
@@ -282,6 +283,15 @@ def _skeys() -> set:
     return keys - PRESET_RESERVED_KEYS
 
 
+def _read_vals(pb, name: str, keys: list[str], have: dict) -> None:
+    p = pb.filaments.find_preset(name) if keys else None
+    for k in keys:
+        try:
+            have[k] = p.config_value(k) if p else None
+        except Exception:
+            have[k] = None
+
+
 def psnap() -> None:
     """Run on OrcaSlicer's own thread only (on_message)."""
     api = _papi()
@@ -295,13 +305,7 @@ def psnap() -> None:
         vals = _snap["vals"]
         for b in bases:
             have = vals.setdefault(b["n"], {})
-            miss = [k for k in keys if k not in have]
-            p = pb.filaments.find_preset(b["n"]) if miss else None
-            for k in miss:
-                try:
-                    have[k] = p.config_value(k) if p else None
-                except Exception:
-                    have[k] = None
+            _read_vals(pb, b["n"], [k for k in keys if k not in have], have)
         groups = _groups(pb)
         _snap.update(ok=True, groups=groups, bases=bases, dir=_pdir(pb), want=set(), nz=_pnz(pb, groups), par=_ppar(pb),
                      bn=pb.filaments.size())
@@ -415,6 +419,37 @@ def _base(bases: list[dict], f: dict, names: list[str], pick: str = "", sfx: boo
         if top is None or k > top:
             best, top = b["n"], k
     return best or (_base(bases, f, names, sfx=sfx) if pick else "")
+
+
+def _size_bases(bases: list[dict], f: dict, nz: list[str], pick: str, sfx: bool, base: str) -> tuple[dict, dict]:
+    """Printer presets and base preset by nozzle size; no bases when there's only one size."""
+    bk: dict = {}
+    for x in nz:
+        bk.setdefault(_nsz(x), []).append(x)
+    return bk, {sz: _base(bases, f, cp, pick, sfx) or base for sz, cp in bk.items()} if len(bk) > 1 else {}
+
+
+def set_values(f: dict) -> dict:
+    """What a filament's base presets hold for each setting in Edit Spool. On OrcaSlicer's own thread only."""
+    api = _papi()
+    if not api or not _snap["ok"]:
+        return {"vals": {}, "map": {}}
+    c = parse_presets(cfg().get("presets"))
+    bases, vals, pmap = _snap["bases"], {}, {}
+    pick = c["bases"].get(_mtype(f.get("material"), {b["t"] for b in bases}, c["sfx"]), "") if c["base"] == "pick" else ""
+    for p in printers_cfg():
+        x = c["printers"].get(p["id"], {})
+        nz = _snap["groups"].get(x.get("group")) if x.get("on") else None
+        base = _base(bases, f, nz, pick, c["sfx"]) if nz else ""
+        if not base:
+            continue
+        bk, bs = _size_bases(bases, f, nz, pick, c["sfx"], base)
+        pmap[p["name"]] = bs or dict.fromkeys(bk, base)
+    for b in {b for m in pmap.values() for b in m.values()}:
+        have = _snap["vals"].setdefault(b, {})
+        _read_vals(api[0], b, [s["k"] for s in SETS if s["k"] not in have], have)
+        vals[b] = {s["k"]: str(have[s["k"]]) for s in SETS if have.get(s["k"]) is not None}
+    return {"vals": vals, "map": pmap}
 
 
 def _kg_cost(sp: dict, f: dict):
@@ -580,11 +615,8 @@ def build_presets(c: dict, spools: list, only: str = "",
                 continue
             osm = _os_of(sp, c["per"], c)
             pns = {p["name"].casefold(), g.casefold()}
-            bk: dict = {}
-            for x in nz:
-                bk.setdefault(_nsz(x), []).append(x)
             # One preset per nozzle size when the sizes have their own base presets or saved values.
-            bs = {sz: _base(bases, f, cp, pick, c["sfx"]) or base for sz, cp in bk.items()} if len(bk) > 1 else {}
+            bk, bs = _size_bases(bases, f, nz, pick, c["sfx"], base)
             split = len(set(bs.values())) > 1 or bool(bs and _os_sizes(osm, pns) & set(bk))
             parts = list(bk.items()) if split else [(next(iter(bk)) if len(bk) == 1 else "", nz)]
             base0 = base
@@ -895,6 +927,8 @@ def _orca_fits(base: object, val: list[str], key: str = "") -> bool:
         rx = r"-?\d+"
     elif key in ORCA_BOOL:
         rx = r"[01]"
+    elif key in ENUMS:
+        return bool(val) and all(x.strip() == "nil" or x.strip() in ENUMS[key] for x in val)
     elif key in ORCA_PCT:
         rx = DEC_RX + "%?"
     elif b and not str(base).lstrip().startswith('"') and all(x == "nil" or re.fullmatch(DEC_RX, x) for x in b):

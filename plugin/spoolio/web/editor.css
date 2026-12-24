@@ -184,3 +184,29 @@
     #pc .f3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     #pc .card { height: 100%; }
   }
+
+  #pc .osl small { display: block; color: var(--orca-muted); font-size: 11.5px; margin-top: 1px; }
+  #pc .osb { margin: 0; justify-self: start; }
+  #pc .pkf .osb { display: flex; } #pc .pkf .osb button { flex: 1; padding: 9px 14px; }
+  #pc .pkb { width: 100%; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; margin: 0; padding: 9px 12px; font-size: 13px; font-weight: 400; text-align: left; background: var(--orca-bg); color: var(--orca-fg); border: 1px solid var(--orca-border); border-radius: 6px; cursor: pointer; }
+  #pc .pkb:hover, #pc .pkb.op { border-color: var(--orca-accent); }
+  #pc .pkb .ph { color: var(--orca-muted); }
+  #pc .pkb i { width: 7px; height: 7px; border: solid var(--orca-muted); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+  #pc .pkb.op { border-radius: 6px 6px 0 0; } #pc .pkb.op i { transform: translateY(2px) rotate(225deg); }
+  #pc .pkp { border: 1px solid var(--orca-accent); border-top: 0; border-radius: 0 0 8px 8px; background: var(--orca-bg); }
+  #pc .pkp .in { padding: 10px 10px 8px; }
+  #pc .pkt { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 10px; border-bottom: 1px solid var(--orca-border); }
+  #pc .pkt button { margin: 0; padding: 4px 10px; font-size: 12px; border: 1px solid var(--orca-border); border-radius: 12px; background: transparent; color: var(--orca-fg); cursor: pointer; }
+  #pc .pkt button.on { background: var(--orca-accent); border-color: var(--orca-accent); color: var(--orca-accent-fg); font-weight: 600; }
+  #pc .pkl { max-height: 200px; overflow-y: auto; padding: 0 0 6px; }
+  #pc .pkg { position: sticky; top: 0; padding: 8px 12px 5px; font-size: 11.5px; font-weight: 600; color: var(--orca-muted); background: var(--orca-bg); }
+  #pc .pki { width: 100%; box-sizing: border-box; margin: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 7px 12px; border: 0; border-radius: 0; background: transparent; color: var(--orca-fg); font-size: 13px; font-weight: 400; text-align: left; cursor: pointer; }
+  #pc .pki:hover { background: color-mix(in srgb, var(--orca-accent) 16%, transparent); }
+  #pc .pki small { flex-shrink: 0; color: var(--orca-muted); font-size: 12px; } #pc .pki small b { color: #4fd1c5; font-weight: 600; }
+  #pc .pkn { padding: 16px 12px; color: var(--orca-muted); font-size: 12.5px; }
+  #pc .pkf { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; margin-top: 12px; }
+  #pc .pkf .sb { padding-top: 9px; padding-bottom: 9px; }
+  #pc .osr.wide { grid-template-columns: minmax(0, 1fr) 28px; } #pc .osr.wide textarea { grid-column: 1 / -1; grid-row: 2; }
+  #pc textarea.code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; resize: vertical; white-space: pre; overflow-x: auto; }
+  #pc .pkf.wide { grid-template-columns: minmax(0, 1fr) auto; } #pc .pkf.wide > div:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  #pc .pkc { margin-top: 8px; color: var(--orca-muted); font-size: 12px; } #pc .pkc b { color: var(--orca-fg); font-weight: 600; }

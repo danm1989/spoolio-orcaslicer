@@ -511,6 +511,9 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
                                    "tune": tune_items()})
             elif msg_type == "editor":
                 _bg(lambda: self.post_message({"type": "editor", **editor_data()}))
+            elif msg_type == "os_base":
+                f = data.get("fil") if isinstance(data.get("fil"), dict) else {}
+                self.post_message({"type": "os_base", "q": data.get("q"), **set_values(f)})
             elif msg_type == "catalogue":
                 _bg(lambda: self.post_message({"type": "catalogue", "q": data.get("q") or "", **catalogue(data.get("q"))}))
             elif msg_type == "spool_save":
@@ -849,7 +852,7 @@ from .plate import (
     send_heads,
     send_plate,
 )
-from .presets import _snap, _snapped, parse_presets, presets_info, presets_sync, psnap
+from .presets import _snap, _snapped, parse_presets, presets_info, presets_sync, psnap, set_values
 from .printers import printer_state, save_printers
 from .spoolman import (
     _cur,

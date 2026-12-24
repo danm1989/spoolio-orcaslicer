@@ -27,6 +27,7 @@ from .core import (
     source,
 )
 from .keys import NZ_KEYS, NZ_ORDER, PA_BY, PA_BYN, SZ_KEYS, TUNE, TUNE_KEYS, TUNE_OLD
+from .orca_sets import SETS
 
 
 def get_spools(spoolman_url: str) -> dict:
@@ -199,7 +200,7 @@ def editor_data() -> dict:
     return {"ok": True, "fields": out, "cur": CUR_SIGNS.get(code, code),
             "vendors": sorted({v.get("name") for v in vendors if isinstance(v, dict) and v.get("name")}, key=str.lower),
             "filaments": [_fil(f) for f in fils if isinstance(f, dict) and not f.get("archived")], **_use_data(),
-            "fsn": FS_NAMES}
+            "fsn": FS_NAMES, "sets": SETS}
 
 
 def _use_data() -> dict:
@@ -346,7 +347,8 @@ def spool_save(d: dict) -> dict:
         n = 0
         for ent, key, eid in (("filament", "fil", fid), ("spool", "spool", sid)):
             if isinstance(osd.get(key), dict) and eid:
-                new = _os({OS_KEY: json.dumps(osd[key])})
+                new = {sc: m for sc, x in _os({OS_KEY: json.dumps(osd[key])}).items()
+                       if (m := {k: v for k, v in x.items() if v.strip()})}
                 _fs_write(ent, eid, lambda m, new=new: (m.clear(), m.update(new)))
                 n += 1
         if n:

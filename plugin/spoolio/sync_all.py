@@ -7,21 +7,16 @@ import re
 
 from .core import _cells, _nsz, _spool_cache, cfg, cfg_edit, log
 from .keys import DEC_RX, NZ_ORDER, PRESET_RESERVED_KEYS
+from .orca_sets import SET_NAMES
 
 OS_KEY = "orca_settings"
 DRY_AT, DRY_EVERY = "last_dried", "dry_days"
 FS_SKIP = {"compatible_prints", "compatible_prints_condition", "filament_extruder_variant", "filament_self_index",
            "filament_ids", "filament_id", "setting_id", "base_id", "filament_settings_id", "inherits"}
-FS_NAMES = {"nozzle_temperature": "Nozzle Temperature", "nozzle_temperature_initial_layer": "First Layer Nozzle Temperature",
-            "fan_max_speed": "Max Fan Speed", "fan_min_speed": "Min Fan Speed", "overhang_fan_speed": "Overhang Fan Speed",
-            "close_fan_the_first_x_layers": "No Fan for the First Layers", "slow_down_layer_time": "Slow Down Layer Time",
-            "filament_start_gcode": "Filament Start G-code", "filament_end_gcode": "Filament End G-code",
-            "hot_plate_temp": "Bed Temperature (Smooth PEI)", "textured_plate_temp": "Bed Temperature (Textured PEI)",
-            "cool_plate_temp": "Bed Temperature (Cool Plate)", "eng_plate_temp": "Bed Temperature (Engineering Plate)",
-            "default_filament_colour": "Colour", "filament_density": "Density", "filament_cost": "Cost",
+FS_NAMES = {**SET_NAMES, "default_filament_colour": "Colour", "filament_density": "Density", "filament_cost": "Cost",
             "filament_diameter": "Diameter", "filament_flow_ratio": "Flow Ratio", "pressure_advance": "Pressure Advance",
             "filament_max_volumetric_speed": "Max Volumetric Speed", "filament_retraction_length": "Retraction Length",
-            "filament_retraction_speed": "Retraction Speed", "temperature_vitrification": "Softening Temperature"}
+            "filament_retraction_speed": "Retraction Speed"}
 _fs: dict = {"pend": {}}
 
 

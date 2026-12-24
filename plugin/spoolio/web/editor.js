@@ -1,6 +1,6 @@
 
   var D = null, spools = [], canEdit = false, seen = {}, cat = { q: null, items: [], busy: false }, ct;
-  var mode, step, S, M, src, q, pick, unlock, ams, cur, ask, used, mw, cu, busy, err, auto, raw0, og = "fil", onw = { sc: "*", k: "", v: "" }, tmsg, tseen = {}, mx = { k: "flow", p: "*" };
+  var mode, step, S, M, src, q, pick, unlock, ams, cur, ask, used, mw, cu, busy, err, auto, raw0, og = "fil", onw = { sc: "*", k: "", v: "", q: "", t: "", o: false }, osv = "cal", tmsg, tseen = {}, mx = { k: "flow", p: "*" };
   var RF = '<div class="spool-rfid"><span>RFID</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="5" cy="19" r="1.8" fill="currentColor" stroke="none"></circle><path d="M5,14 A5,5 0 0 1 10,19"></path><path d="M5,10.5 A8.5,8.5 0 0 1 13.5,19"></path><path d="M5,7 A12,12 0 0 1 17,19"></path></svg></div>';
   var nv = function (a, b) { return a == null || a === "" ? (b == null ? "" : b) : a; };
   var r1 = function (n) { return Math.round(n * 10) / 10; };
@@ -128,6 +128,7 @@
   }
   var oscs = function (o) { return Object.keys(o).sort(function (a, b) { var x = osc(a), y = osc(b); return x[0] - y[0] || (a < b ? -1 : 1); }); };
   var olab = function (k) { return (D && D.fsn && D.fsn[k]) || k.split("_").map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(" ").replace("Gcode", "G-code"); };
+  var SB = { q: null, vals: {}, map: {} };
   var olong = function (v) { return /\\n/.test(v) || v.length > 60; };
   function oshow(v) {
     var t = String(v || "");
@@ -165,7 +166,7 @@
   }
   function load() { orca.postMessage({ type: "editor" }); }
   function find(qq) { cat.busy = true; cat.q = qq; orca.postMessage({ type: "catalogue", q: qq }); }
-  function reset() { step = 0; mw = null; cu = ""; ask = ""; busy = false; err = ""; auto = null; ams = null; q = ""; pick = ""; raw0 = {}; tmsg = ""; og = "fil"; onw = { sc: "*", k: "", v: "" }; }
+  function reset() { step = 0; mw = null; cu = ""; ask = ""; busy = false; err = ""; auto = null; ams = null; q = ""; pick = ""; raw0 = {}; tmsg = ""; og = "fil"; onw = { sc: "*", k: "", v: "", q: "", t: "", o: false }; osv = "cal"; }
   function openAdd() { reset(); mode = "add"; S = blank(); M = null; src = "mine"; unlock = true; used = false; cur = null; fillX(); load(); draw(); }
   function openEdit(s) {
     reset();
@@ -216,7 +217,7 @@
       Object.keys(a).concat(Object.keys(b)).filter(function (x, i, z) { return z.indexOf(x) === i; }).forEach(function (sc) {
         var x = a[sc] || {}, y = b[sc] || {};
         Object.keys(x).concat(Object.keys(y).filter(function (k) { return !(k in x); })).forEach(function (k) {
-          if (x[k] !== y[k]) d.push({ k: "o:" + w + ":" + sc + "|" + k, l: olab(k) + " (" + osc(sc)[1] + ")" + tl, o: k in y ? oshow(y[k]) : "-", n: k in x ? oshow(x[k]) : "Removed", fil: w === "of" });
+          if (x[k] !== y[k]) d.push({ k: "o:" + w + ":" + sc + "|" + k, l: slab(k) + " (" + osc(sc)[1] + ")" + tl, o: k in y ? oval(k, y[k]) : "Base Preset", n: k in x ? oval(k, x[k]) : "Removed", fil: w === "of" });
         });
       });
     });
@@ -366,7 +367,7 @@
       return '<div class="in' + (ch ? " chg" : "") + '"><input data-m="' + esc(sz + "|" + c) + '" value="' + esc(v) + '" placeholder="' + esc(mfb(w, mx.p, sz, c, t.key)) + '"></div>';
     };
     var by = rows.length > 1 && cols.length > 1 ? " by Nozzle Size and Type" : rows.length > 1 ? " by Nozzle Size" : cols.length > 1 ? " by Nozzle Type" : "";
-    return '<div class="xh">Calibrated Values</div>' + seg(TKS().map(function (x) { return [x.k, x.l]; }), t.k, "mk") +
+    return seg(TKS().map(function (x) { return [x.k, x.l]; }), t.k, "mk") +
       (ps.length ? '<label class="fl">Printer</label>' + seg([["*", "All Printers"]].concat(ps.map(function (p) { return [p, p]; })), mx.p, "mp") : "") +
       '<label class="fl">' + esc(t.l) + (t.u ? " (" + esc(t.u) + ")" : "") + by + '</label>' +
       '<div class="nz" style="grid-template-columns:minmax(90px,1fr) repeat(' + cols.length + ',minmax(0,1fr))"><div></div>' +
@@ -375,7 +376,7 @@
       '<div class="note">Fill in only what differs. An empty box uses the grey value: its nozzle size row first, then its nozzle type column, then the top-left box. ' +
       (mx.p === "*" ? "Pick a printer above for values that only apply to that printer." : "Values here only apply to " + esc(mx.p) + ".") + '</div>' +
       '<div class="tfo" style="margin-top:12px"><button class="sb" data-a="tune-orca">Load From OrcaSlicer</button><span>' + esc(tmsg || "Fills in the boxes for the nozzle selected in OrcaSlicer, unsaved changes included.") + '</span></div>' +
-      '<div class="sep"></div><div class="xh">Other Settings</div>';
+      "";
   }
   function pOs() {
     var w = ow(), o = S[w] = S[w] || {}, h = "";
@@ -383,25 +384,104 @@
       h += '<label class="fl">Save Settings To</label><div class="seg">' + [["fil", S.name || "The Filament"], ["spool", "This Spool Only"]].map(function (x) { return '<button data-og="' + x[0] + '" class="' + (og === x[0] ? "on" : "") + '">' + esc(x[1]) + '</button>'; }).join("") + '</div>' +
         '<div class="note" style="margin:-4px 0 14px">' + (w === "os" ? "These override the filament's settings for this spool only." : "Shared by every spool of this filament.") + '</div>';
     }
-    h += pMx() + '<div class="note" style="margin:0 0 14px">Any other OrcaSlicer filament setting, saved in Spoolman. Spoolio puts them in its presets on the next sync. The most specific one takes priority: printer and nozzle size, then nozzle size, then printer, then All Printers.</div>';
     var oth = function (sc) { return Object.keys(o[sc]).filter(function (k) { return !tkey(k) && !(k === "enable_pressure_advance" && "pressure_advance" in o[sc] && o[sc][k] === "1"); }).sort(); };
-    var scs = oscs(o).filter(function (sc) { return oth(sc).length; });
-    if (!scs.length) h += '<div class="note">Nothing saved yet. Change a setting on a Spoolio preset in OrcaSlicer and Spoolio offers to save it here, or add one below.</div>';
+    var scs = oscs(o).filter(function (sc) { return oth(sc).length; }), n = scs.reduce(function (a, sc) { return a + oth(sc).length; }, 0);
+    h += '<div class="seg osw">' + [["cal", "Calibrated Values"], ["set", "Other Settings" + (n ? " (" + n + ")" : "")]].map(function (x) { return '<button data-ov="' + x[0] + '" class="' + (osv === x[0] ? "on" : "") + '">' + x[1] + '</button>'; }).join("") + '</div>';
+    if (osv === "cal") return h + pMx();
+    sask();
+    h += '<label class="fl">Add a Setting</label>' + pPick(o);
+    if (!scs.length) return h + (onw.o || onw.k ? "" : '<div class="note">Nothing saved for this filament yet, so its presets use the base preset\'s values. Pick a setting above to change it. Settings you change in OrcaSlicer can be saved here too.</div>');
+    h += '<div class="sep"></div>';
     scs.forEach(function (sc) {
       h += '<div class="xh">' + esc(osc(sc)[1]) + '</div><div class="ost">' + oth(sc).map(function (k) {
-        var v = o[sc][k], id = sc + "|" + k, ch = M && M[w] && (M[w][sc] || {})[k] !== v;
-        return '<div class="osr' + (ch ? " chg" : "") + '"><div class="osl">' + esc(olab(k)) + '<code>' + esc(k) + '</code></div>' +
-          (olong(v) ? '<div class="osv ro">' + esc(oshow(v)) + '</div>' : '<div class="in"><input data-o="' + esc(id) + '" value="' + esc(v) + '"></div>') +
+        var v = o[sc][k], id = sc + "|" + k, f = sdef(k), now = f && snow(f, sc), ro = f ? f.t === "text" ? sdec(v) == null : false : olong(v), ch = M && M[w] && (M[w][sc] || {})[k] !== v;
+        return '<div class="osr' + (ch ? " chg" : "") + (f && f.t === "text" && !ro ? " wide" : "") + '"><div class="osl"><span>' + esc(slab(k)) + '</span><small>' + (now ? '<span>Base preset:</span> ' + now : f ? "" : esc(k)) + '</small></div>' +
+          (ro ? '<div class="osv ro">' + esc(oshow(v)) + '</div>' : sctl(f, v, 'data-o="' + esc(id) + '"')) +
           '<button class="osx" data-a="os-rm" data-o="' + esc(id) + '" title="Remove">&#x2715;</button></div>';
       }).join("") + '</div>';
     });
-    var opts = oscOpts(), names = (D && D.fsn) ? Object.keys(D.fsn) : [];
-    h += '<div class="sep"></div><div class="xh">Add a Setting</div><div class="osa"><div class="in"><select data-on="sc">' + opts.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (onw.sc === x[0] ? " selected" : "") + '>' + esc(x[1]) + '</option>'; }).join("") + '</select></div>' +
-      '<div class="in"><input data-on="k" list="os-keys" placeholder="Setting key, e.g. fan_max_speed" value="' + esc(onw.k) + '"></div><div class="in"><input data-on="v" placeholder="Value" value="' + esc(onw.v) + '"></div>' +
-      '<button class="sb" data-a="os-add"' + (/^[a-z0-9_]+$/.test(onw.k.trim()) && onw.v.trim() !== "" ? "" : " disabled") + '>Add</button></div>' +
-      '<datalist id="os-keys">' + names.map(function (k) { return '<option value="' + esc(k) + '">' + esc(D.fsn[k]) + '</option>'; }).join("") + '</datalist>' +
-      '<div class="note">Use the key OrcaSlicer uses, as shown under each setting. Values that don\'t suit a setting are skipped and logged.</div>';
+    if (scs.length > 1) h += '<div class="note">The most specific one is used: printer and nozzle size first, then nozzle size, then printer, then All Printers.</div>';
     return h;
+  }
+  var sdef = function (k) { return ((D && D.sets) || []).filter(function (x) { return x.k === k; })[0]; };
+  var slab = function (k) { var f = sdef(k); return f ? f.l : olab(k); };
+  var sdec = function (v) { var m = /^"((?:[^"\\]|\\.)*)"$/.exec(v); return m ? m[1].replace(/\\(.)/g, function (_, c) { return c === "n" ? "\n" : c === "r" ? "" : c; }) : /["\\;]/.test(v) ? null : v; };
+  function sput(k, v) {
+    var f = sdef(k), t = f && f.t;
+    if (t === "text") return v === "" ? "" : '"' + v.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n") + '"';
+    return t === "pct" && v.trim() !== "" ? v.trim().replace("%", "") + "%" : v;
+  }
+  var scell = function (v) { var a = v.replace(/"/g, "").split(/[,;]/).map(function (x) { return x.trim(); }); return a.every(function (x) { return x === a[0]; }) ? a.slice(0, 1) : a; };
+  function sval(f, v) {
+    if (f.t === "text") {
+      var x = sdec(v), n = (x == null ? v.replace(/\\n/g, "\n") : x).split("\n").filter(function (l) { return l.trim(); }).length;
+      return n ? n + (n === 1 ? " line" : " lines") : "Empty";
+    }
+    return scell(v).map(function (c) {
+      if (c === "nil" || c === "") return "Printer's value";
+      if (f.t === "bool") return c === "1" ? "On" : "Off";
+      if (c === "-1") return "Auto";
+      if (f.t === "enum") return c.replace(/ Lift$/, "");
+      if (f.t === "mix") return /%$/.test(c) ? c : c + " mm";
+      if (f.u === "%") return c.replace("%", "") + "%";
+      return c + (f.u ? " " + (c === "1" && f.u === "layers" ? "layer" : f.u) : "");
+    }).join(" / ");
+  }
+  function snow(f, sc) {
+    var x = opar(sc), m = SB.map, ps = Object.keys(m).filter(function (p) { return !x.p || p.toLowerCase() === x.p; });
+    var sp = function (t) { return '<span>' + esc(t) + '</span>'; };
+    var a = ps.map(function (p) {
+      var o = {};
+      Object.keys(m[p]).forEach(function (z) { var v = (SB.vals[m[p][z]] || {})[f.k]; if (v != null && (!x.s || !z || z === x.s)) o[sval(f, v)] = 1; });
+      return [p, Object.keys(o)];
+    }).filter(function (y) { return y[1].length; });
+    if (!a.length) return "";
+    if (a.every(function (y) { return y[1].length === 1 && y[1][0] === a[0][1][0]; })) return sp(a[0][1][0]);
+    if (a.some(function (y) { return y[1].length > 1; })) return sp("Varies by nozzle size");
+    return a.length > 2 ? sp("Varies by printer") : a.map(function (y) { return esc(y[0]) + " " + sp(y[1][0]); }).join(", ");
+  }
+  var oval = function (k, v) { var f = sdef(k); return f && v !== "" ? sval(f, v) : oshow(v); };
+  function sask() {
+    var q = [S.material, S.vendor, S.name].join("|");
+    if (SB.q === q) return;
+    SB = { q: q, vals: {}, map: {} };
+    orca.postMessage({ type: "os_base", q: q, fil: { material: S.material, vendor: { name: S.vendor }, name: S.name } });
+  }
+  // G-code starts from the base preset's own, since a saved one replaces it.
+  function sraw(k) {
+    var f = sdef(k), o = {};
+    if (!f || f.t !== "text") return "";
+    Object.keys(SB.vals).forEach(function (b) { if (SB.vals[b][k] != null) o[SB.vals[b][k]] = 1; });
+    return Object.keys(o).length === 1 ? Object.keys(o)[0] : "";
+  }
+  var shas = function (f) { var b = Object.keys(SB.vals); return !b.length || b.some(function (n) { return SB.vals[n][f.k] != null; }); };
+  function sctl(f, v, at) {
+    if (f && f.t === "bool") return '<div class="seg osb">' + [["1", "On"], ["0", "Off"]].map(function (x) { return '<button ' + at + ' data-bv="' + x[0] + '" class="' + (scell(v).join() === x[0] ? "on" : "") + '">' + x[1] + '</button>'; }).join("") + '</div>';
+    if (f && f.t === "enum") return '<div class="in"><select ' + at + '><option value="">Choose…</option>' + f.e.map(function (x) { return '<option value="' + esc(x) + '"' + (x === scell(v).join() ? " selected" : "") + '>' + esc(x.replace(/ Lift$/, "")) + '</option>'; }).join("") + '</select></div>';
+    if (f && f.t === "text") return '<textarea ' + at + ' rows="4" spellcheck="false" class="code">' + esc(sdec(v) || "") + '</textarea>';
+    var u = f && f.u;
+    return '<div class="in"><input ' + at + ' value="' + esc(u === "%" ? v.replace(/%/g, "") : v) + '"' + (u ? ' style="padding-right:' + (18 + u.length * 7) + 'px"' : "") + '>' + (u ? '<span class="u">' + esc(u) + '</span>' : "") + '</div>';
+  }
+  var T = window.__spoolioT || function (x) { return x; };
+  function pPick(o) {
+    var f = sdef(onw.k), S0 = ((D && D.sets) || []).filter(shas), q = onw.q.trim().toLowerCase(), h;
+    h = '<button class="pkb' + (onw.o ? " op" : "") + '" data-a="pk"><span' + (f ? "" : ' class="ph"') + '>' + esc(f ? f.l : "Choose a setting…") + '</span><i></i></button>';
+    if (onw.o) {
+      var tabs = S0.reduce(function (a, x) { if (a.indexOf(x.p) < 0) a.push(x.p); return a; }, []), ws = q.split(/\s+/);
+      var hit = S0.filter(function (x) { var t = [x.l, T(x.l), x.g, T(x.g), x.k].join(" ").toLowerCase(); return (q || !onw.t || x.p === onw.t) && ws.every(function (w) { return t.indexOf(w) >= 0; }); });
+      var last = "", all = o["*"] || {};
+      return h + '<div class="pkp"><div class="in"><input data-on="q" placeholder="Search, e.g. fan or temperature" value="' + esc(onw.q) + '"></div>' +
+        '<div class="pkt">' + [""].concat(tabs).map(function (t) { return '<button data-pt="' + esc(t) + '" class="' + (!q && onw.t === t || q && !t ? "on" : "") + '">' + esc(t || "All") + '</button>'; }).join("") + '</div>' +
+        '<div class="pkl">' + (hit.map(function (x) {
+          var g = x.p + x.g, hd = g !== last ? '<div class="pkg">' + (q || !onw.t ? '<span>' + esc(x.p) + '</span> · ' : "") + '<span>' + esc(x.g) + '</span></div>' : ""; last = g;
+          return hd + '<button class="pki" data-pk="' + x.k + '"><span>' + esc(x.l) + '</span><small>' + (all[x.k] != null ? '<b>Saved</b> <span>' + esc(sval(x, all[x.k])) + '</span>' : snow(x, "*")) + '</small></button>';
+        }).join("") || '<div class="pkn">No setting matches your search.</div>') + '</div></div>';
+    }
+    if (!f) return h;
+    var now = snow(f, onw.sc);
+    return h + '<div class="pkf' + (f.t === "text" ? " wide" : "") + '"><div><label class="fl">Use For</label><div class="in"><select data-on="sc">' + oscOpts().map(function (x) { return '<option value="' + esc(x[0]) + '"' + (onw.sc === x[0] ? " selected" : "") + '>' + esc(x[1]) + '</option>'; }).join("") + '</select></div></div>' +
+      '<div><label class="fl">New Value</label>' + sctl(f, onw.v, 'data-on="v"') + '</div><button class="sb pri" data-a="os-add"' + (onw.v.trim() !== "" ? "" : " disabled") + '>Add</button></div>' +
+      (now ? '<div class="pkc"><span>Base preset now:</span> <b>' + now + '</b></div>' : "");
   }
   function pRev() {
     var h = '<div class="pv">' + card() + '</div>';
@@ -451,7 +531,7 @@
   var NUM = ["initial_weight", "spool_weight", "remaining_weight", "price", "diameter", "density", "ext", "bed", "dry_days"];
   function keep(fn) {
     var a = document.activeElement, sel = null, pos = a && a.selectionStart, raw = a && a.value;
-    if (a && a.dataset) { if (a.dataset.k) sel = '[data-k="' + a.dataset.k + '"]'; else if (a.dataset.x) sel = '[data-x="' + a.dataset.x + '"]'; else if (a.dataset.q) sel = '[data-q="1"]'; else if (a.dataset.m) sel = 'input[data-m="' + CSS.escape(a.dataset.m) + '"]'; else if (a.dataset.o) sel = 'input[data-o="' + CSS.escape(a.dataset.o) + '"]'; else if (a.dataset.on) sel = 'input[data-on="' + a.dataset.on + '"]'; }
+    if (a && a.dataset) { if (a.dataset.k) sel = '[data-k="' + a.dataset.k + '"]'; else if (a.dataset.x) sel = '[data-x="' + a.dataset.x + '"]'; else if (a.dataset.q) sel = '[data-q="1"]'; else if (a.dataset.m) sel = 'input[data-m="' + CSS.escape(a.dataset.m) + '"]'; else if (a.dataset.o) sel = ':is(input,textarea)[data-o="' + CSS.escape(a.dataset.o) + '"]'; else if (a.dataset.on) sel = ':is(input,textarea)[data-on="' + a.dataset.on + '"]'; }
     fn(); draw();
     if (sel) {
       var b = pc.querySelector(sel);
@@ -462,7 +542,16 @@
     }
   }
   var INT = ["ext", "bed", "dry_days"];
+  pc.addEventListener("click", function (e) {
+    var b = e.target.closest("button"), d = b && b.dataset; if (!d) return;
+    if (d.ov) { osv = d.ov; draw(); }
+    if (d.pt != null) { onw.t = d.pt; onw.q = ""; draw(); }
+    if (d.pk) { onw.k = d.pk; onw.v = sraw(d.pk); onw.o = false; draw(); }
+    if (d.bv) { if (d.on) onw.v = d.bv; else if (d.o) { var i = d.o.indexOf("|"); S[ow()][d.o.slice(0, i)][d.o.slice(i + 1)] = d.bv; } draw(); }
+  });
   function nf(d) {
+    var sk = d.on === "v" ? onw.k : d.o ? d.o.slice(d.o.indexOf("|") + 1) : "", sf = sk && sdef(sk);
+    if (sf) return sf.t === "int" ? "i" : sf.t === "num" || sf.t === "pct" ? "d" : "";
     if (d.k === "usedg") return "-d";
     if (d.k) return d.k === "mw" || NUM.indexOf(d.k) >= 0 ? (INT.indexOf(d.k) >= 0 ? "i" : "d") : "";
     if (d.m) return "d";
@@ -499,12 +588,12 @@
       }
       if (d.m) { var mi = d.m.indexOf("|"); mset(S[ow()] = S[ow()] || {}, mx.p, d.m.slice(0, mi), d.m.slice(mi + 1), TX[mx.k], t.value.trim()); }
       if (d.x) { var f = fields().filter(function (x) { return x.key === d.x; })[0]; if (f) S.extra[d.x] = xval(f, t.value); }
-      if (d.o) { var oi = d.o.indexOf("|"), om = S[ow()][d.o.slice(0, oi)]; if (om) om[d.o.slice(oi + 1)] = t.value; }
-      if (d.on) onw[d.on] = t.value;
+      if (d.o) { var oi = d.o.indexOf("|"), om = S[ow()][d.o.slice(0, oi)]; if (om) om[d.o.slice(oi + 1)] = sput(d.o.slice(oi + 1), t.value); }
+      if (d.on) onw[d.on] = d.on === "v" ? sput(onw.k, t.value) : t.value;
       if (d.q) { q = t.value; if (src === "cat") { clearTimeout(ct); ct = setTimeout(function () { ct = null; find(q); keep(function () {}); }, 350); } }
     });
   });
-  pc.addEventListener("change", function (e) { var d = e.target.dataset; if (d.x && e.target.tagName === "SELECT") { S.extra[d.x] = e.target.value; draw(); } if (d.on === "sc") onw.sc = e.target.value; });
+  pc.addEventListener("change", function (e) { var d = e.target.dataset; if (d.x && e.target.tagName === "SELECT") { S.extra[d.x] = e.target.value; draw(); } if (d.on === "sc") { onw.sc = e.target.value; draw(); } else if (d.on === "v" && e.target.tagName === "SELECT") { onw.v = e.target.value; draw(); } else if (d.o && e.target.tagName === "SELECT") { var i = d.o.indexOf("|"); S[ow()][d.o.slice(0, i)][d.o.slice(i + 1)] = e.target.value; draw(); } });
   function done() { pc.hidden = true; pc.innerHTML = ""; ask = ""; cur = null; mode = null; }
   function close() {
     if (busy) return;
@@ -648,11 +737,12 @@
     if (a === "dried-clear") { S.dried = ""; draw(); }
     if (a === "det-later") { orca.postMessage({ type: "new_skip", uid: pc.det.uid }); pc.hidden = true; toast("Won't ask again for this spool."); }
     if (a === "det-add") { var n = pc.det; openAdd(); prefill(n); draw(); }
+    if (a === "pk") { onw.o = !onw.o; onw.q = ""; draw(); if (onw.o) pc.querySelector('[data-on="q"]').focus(); return; }
     if (a === "os-rm") { var ri = d.o.indexOf("|"), rs = d.o.slice(0, ri), rm = S[ow()][rs]; if (rm) { delete rm[d.o.slice(ri + 1)]; if (!Object.keys(rm).length) delete S[ow()][rs]; } draw(); return; }
     if (a === "os-add") {
       var nk = onw.k.trim(), nv2 = onw.v.trim();
       if (!/^[a-z0-9_]+$/.test(nk) || nv2 === "") return;
-      (S[ow()][onw.sc] = S[ow()][onw.sc] || {})[nk] = nv2; onw.k = ""; onw.v = ""; draw(); return;
+      (S[ow()][onw.sc] = S[ow()][onw.sc] || {})[nk] = nv2; onw.k = ""; onw.v = ""; onw.sc = "*"; draw(); return;
     }
     if (a === "tune-orca") { tmsg = "Reading OrcaSlicer…"; draw(); orca.postMessage({ type: "tune_orca" }); }
     if (a === "fs-save" || a === "fs-never") { orca.postMessage({ type: "fs_apply", pick: fsP, never: a === "fs-never" }); pc.hidden = true; pc.innerHTML = ""; pc.fs = null; if (a === "fs-save") toast("Saving to Spoolman…"); }
@@ -673,6 +763,10 @@
       if (m.ok) D = m;
       if (D && S && (S.use == null || (mode === "edit" && M && same(S.use, M.use)))) { S.use = mode === "edit" ? (D.use[cur] || []).slice() : []; if (M) M.use = S.use.slice(); }
       if (mode) keep(fillX);
+    } else if (m.type === "os_base") {
+      if (m.q !== SB.q) return;
+      SB.vals = m.vals || {}; SB.map = m.map || {};
+      if (mode) keep(function () {});
     } else if (m.type === "catalogue") {
       if (m.q !== cat.q) return;
       cat.busy = false; cat.items = m.items || []; cat.more = !!m.more; cat.err = m.ok ? "" : m.error;
