@@ -80,18 +80,22 @@ def printer_test(data: dict) -> dict:
         return {"type": "printer_test", "id": pid, "ok": False, "text": "Enter the printer's address, such as voron.local"}
     kind = data.get("kind") if data.get("kind") in NET else "klipper"
     user = str(data.get("user") or "").strip()[:32]
+    if kind == "flashforge":
+        user = re.sub(r"[^A-Za-z0-9]", "", str(data.get("serial") or ""))[:32] or (printer_by_id(pid) or {}).get("serial", "")
     return {"type": "printer_test", "id": pid, **NET_TESTS[kind](host, code, user)}
 
 
 # Imported last, as these modules import this one too.
-from ..printers import KEYLESS, NET, printers_cfg
+from ..printers import KEYLESS, NET, printer_by_id, printers_cfg
 from ..usage import tracking
 from .bambu import _code_key, _local_session, live_snapshot, read_codes
 from .common import LIVE_DEAD, LIVE_RETRY, TopicError, _live, _live_active, _live_lock, _local
 from .creality import cr_session, cr_test
+from .flashforge import ff_session, ff_test
 from .moonraker import mr_session, mr_test
 from .octoprint import op_session, op_test
 from .prusalink import pl_session, pl_test
 
-NET_SESSIONS = {"klipper": mr_session, "prusalink": pl_session, "octoprint": op_session, "creality": cr_session}
-NET_TESTS = {"klipper": mr_test, "prusalink": pl_test, "octoprint": op_test, "creality": cr_test}
+NET_SESSIONS = {"klipper": mr_session, "prusalink": pl_session, "octoprint": op_session, "creality": cr_session,
+                "flashforge": ff_session}
+NET_TESTS = {"klipper": mr_test, "prusalink": pl_test, "octoprint": op_test, "creality": cr_test, "flashforge": ff_test}

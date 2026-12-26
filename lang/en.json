@@ -1039,5 +1039,15 @@
  "1 line": "1 line",
  "{n} lines": "{n} lines",
  "Nothing saved for this filament yet, so its presets use the base preset's values. Pick a setting above to change it. Settings you change in OrcaSlicer can be saved here too.": "Nothing saved for this filament yet, so its presets use the base preset's values. Pick a setting above to change it. Settings you change in OrcaSlicer can be saved here too.",
- "The most specific one is used: printer and nozzle size first, then nozzle size, then printer, then All Printers.": "The most specific one is used: printer and nozzle size first, then nozzle size, then printer, then All Printers."
+ "The most specific one is used: printer and nozzle size first, then nozzle size, then printer, then All Printers.": "The most specific one is used: printer and nozzle size first, then nozzle size, then printer, then All Printers.",
+ "Flashforge": "Flashforge",
+ "Live via Flashforge": "Live via Flashforge",
+ "Check Code": "Check Code",
+ "Starts with SN": "Starts with SN",
+ "For Flashforge printers on stock firmware, such as the Creator 5 Pro. The address, serial number and check code are on the printer's screen in its network settings. Spoolio keeps the check code on this computer, only reads from the printer and never sends G-code. If your printer runs Klipper firmware with Moonraker, choose Klipper (Moonraker) instead.": "For Flashforge printers on stock firmware, such as the Creator 5 Pro. The address, serial number and check code are on the printer's screen in its network settings. Spoolio keeps the check code on this computer, only reads from the printer and never sends G-code. If your printer runs Klipper firmware with Moonraker, choose Klipper (Moonraker) instead.",
+ "The printer tells Spoolio what material and colour is on each toolhead and which one is printing, but not which Spoolman spool it is. Assign the spool on each toolhead here. The printer doesn't report how much filament a print used, so Spoolio books the grams from your last slice.": "The printer tells Spoolio what material and colour is on each toolhead and which one is printing, but not which Spoolman spool it is. Assign the spool on each toolhead here. The printer doesn't report how much filament a print used, so Spoolio books the grams from your last slice.",
+ "The printer refused the serial number or check code": "The printer refused the serial number or check code",
+ "Enter the printer's serial number": "Enter the printer's serial number",
+ "Enter the printer's check code": "Enter the printer's check code",
+ "The printer didn't send its details": "The printer didn't send its details"
 }

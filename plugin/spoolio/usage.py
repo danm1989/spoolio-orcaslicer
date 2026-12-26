@@ -79,7 +79,7 @@ def match_spool(tray: dict | None, spools: list[dict]) -> dict | None:
     """The spool set on the tray, else the one spool whose RFID tag matches it."""
     if not tray:
         return None
-    if "tools" in tray or "cfs" in tray or tray.get("spool_id"):
+    if "tools" in tray or "cfs" in tray or "ff" in tray or tray.get("spool_id"):
         found = [sp for sp in spools if not sp.get("archived") and _int(sp.get("id")) == tray.get("spool_id")]
         return found[0] if found else None
     uids = _tag_ids([tray.get("tag_uid"), tray.get("tray_uuid")])
@@ -238,6 +238,12 @@ def usage_track(dev_id: str, state: dict, has_state: bool) -> list[tuple]:
         step = go != was or go and pct // 5 != run["pct"] // 5 or run["job"] != ident
         if go:
             run["pct"] = max(run["pct"], pct)
+            # Flashforge: remember each toolhead seen printing, as Bambu trays are.
+            head = _int((state.get("prog") or {}).get("tool"))
+            if gcode == "RUNNING" and head >= 0 and any("ff" in t for t in run.get("trays") or []) \
+                    and head not in run.setdefault("used", []):
+                run["used"].append(head)
+                step = True
         run["job"] = ident
         if step:
             events.append(("save", dev_id, dict(run)))
@@ -324,10 +330,11 @@ def usage_finish(run: dict, dev_id: str = "") -> None:
         grams = round(item["grams"] * share, 1)
         if grams <= 0:
             continue
-        how = "cfs" if tray and "cfs" in tray else \
+        ff = bool(tray) and "ff" in tray
+        how = "tool" if ff else "cfs" if tray and "cfs" in tray else \
             ("tool" if tray.get("head") else "gate") if tray and "tools" in tray else \
             "pin" if tray and tray.get("spool_id") else "rfid"
-        where = f"CFS {cfs_name(tray['cfs'])}" if how == "cfs" else tray.get("at", "") if how == "pin" else \
+        where = tray["at"] if ff else f"CFS {cfs_name(tray['cfs'])}" if how == "cfs" else tray.get("at", "") if how == "pin" else \
             (f"T{item['n'] - 1}" if tray.get("head") else f"Gate {tray['key']}") if how != "rfid" else \
             (f"T{item['n'] - 1}" if run.get("net") else "")
         rows.append({"slot": item["n"], "grams": grams, "preset": item["preset"], "material": item["material"],

@@ -175,6 +175,12 @@ def _mr_loaded(state: dict) -> list[dict]:
         rep = state.get("cfs") or []
         return [dict({k: v for k, v in (rep[i] if i < len(rep) else {}).items() if k != "on"},
                      key=i, cfs=i, spool_id=_int(s) if s else None) for i, s in enumerate(units["mmu"])]
+    if (cfg or {}).get("type") == "flashforge":
+        # Each toolhead has its own spool; the printer says what it holds and which head prints.
+        rep = state.get("cfs") or []
+        return [dict({k: v for k, v in (rep[i] if i < len(rep) else {}).items() if k != "on"},
+                     key=i, ff=i, at=f"T{i}", spool_id=_int(s) if s else None)
+                for i, s in enumerate(units.get("tool") or [None])]
     if "mmu" in units:
         return [{"key": i, "spool_id": _int(s) if s else None, "tools": [i]} for i, s in enumerate(units["mmu"])]
     heads = units.get("tool") or [None]

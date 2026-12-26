@@ -415,8 +415,7 @@ def heads_fill(slots: list[dict], preset: str, pid: str = "") -> dict | None:
     _sliced.update(preset=preset, slots=slots)
     cfg = printers_cfg()
     was = json.dumps(cfg)
-    net = [p for p in cfg if p["type"] in NET and p["units"] and
-           not cfs(p)]
+    net = [p for p in cfg if p["type"] in NET and p["units"] and not reports(p)]
     if not net or not preset or not slots or slots[0].get("ams"):
         return None
     if pid:
@@ -563,5 +562,5 @@ def run_check(slots: list[dict], margin: int) -> None:
 from .live.common import LIVE_STATES, _live, _live_lock, _local
 from .live.moonraker import mr_gcode
 from .presets import ours, parse_presets
-from .printers import NET, cfs, printer_state, printers_cfg, save_printers
+from .printers import NET, printer_state, printers_cfg, reports, save_printers
 from .spoolman import load_spools

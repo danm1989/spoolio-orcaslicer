@@ -1035,5 +1035,15 @@
  "1 line": "1 ligne",
  "{n} lines": "{n} lignes",
  "Nothing saved for this filament yet, so its presets use the base preset's values. Pick a setting above to change it. Settings you change in OrcaSlicer can be saved here too.": "Rien n’est encore enregistré pour ce filament, ses profils utilisent donc les valeurs du profil de base. Choisissez un réglage ci-dessus pour le modifier. Les réglages modifiés dans OrcaSlicer peuvent aussi être enregistrés ici.",
- "The most specific one is used: printer and nozzle size first, then nozzle size, then printer, then All Printers.": "Le plus précis est utilisé : d’abord imprimante et taille de buse, puis taille de buse, puis imprimante, puis Toutes les imprimantes."
+ "The most specific one is used: printer and nozzle size first, then nozzle size, then printer, then All Printers.": "Le plus précis est utilisé : d’abord imprimante et taille de buse, puis taille de buse, puis imprimante, puis Toutes les imprimantes.",
+ "Flashforge": "Flashforge",
+ "Live via Flashforge": "En direct via Flashforge",
+ "Check Code": "Code de vérification",
+ "Starts with SN": "Commence par SN",
+ "For Flashforge printers on stock firmware, such as the Creator 5 Pro. The address, serial number and check code are on the printer's screen in its network settings. Spoolio keeps the check code on this computer, only reads from the printer and never sends G-code. If your printer runs Klipper firmware with Moonraker, choose Klipper (Moonraker) instead.": "Pour les imprimantes Flashforge avec le firmware d'origine, comme la Creator 5 Pro. L'adresse, le numéro de série et le code de vérification sont sur l'écran de l'imprimante, dans les réglages réseau. Spoolio garde le code de vérification sur cet ordinateur, lit seulement l'imprimante et n'envoie jamais de G-code. Si votre imprimante tourne sous Klipper avec Moonraker, choisissez plutôt Klipper (Moonraker).",
+ "The printer tells Spoolio what material and colour is on each toolhead and which one is printing, but not which Spoolman spool it is. Assign the spool on each toolhead here. The printer doesn't report how much filament a print used, so Spoolio books the grams from your last slice.": "L'imprimante indique à Spoolio la matière et la couleur de chaque tête et celle qui imprime, mais pas quelle bobine Spoolman c'est. Attribuez ici la bobine de chaque tête. L'imprimante n'indique pas combien de filament une impression a utilisé, donc Spoolio déduit les grammes de votre dernier tranchage.",
+ "The printer refused the serial number or check code": "L'imprimante a refusé le numéro de série ou le code de vérification",
+ "Enter the printer's serial number": "Saisissez le numéro de série de l'imprimante",
+ "Enter the printer's check code": "Saisissez le code de vérification de l'imprimante",
+ "The printer didn't send its details": "L'imprimante n'a pas envoyé ses détails"
 }

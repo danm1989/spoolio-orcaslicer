@@ -8,8 +8,9 @@ from .core import cfg, cfg_edit, progress_settings, source, stats_settings
 
 PRINTER_SLOTS = {"ams": 4, "ht": 1, "ext": 1}
 KLIPPER_SLOTS = {"mmu": 16, "tool": 8}
-NET = ("klipper", "prusalink", "octoprint", "creality")
+NET = ("klipper", "prusalink", "octoprint", "creality", "flashforge")
 KEYLESS = ("klipper", "creality")
+SERIALED = ("bambu", "flashforge")
 
 
 def parse_printers(value: object) -> list[dict]:
@@ -44,7 +45,7 @@ def parse_printers(value: object) -> list[dict]:
         serial = re.sub(r"[^A-Za-z0-9]", "", str(item.get("serial") or ""))[:32]
         host = r"(https?://)?[A-Za-z0-9.\-]+(:\d{1,5})?" if kl else r"[A-Za-z0-9.\-]+"
         printers.append({"id": str(item.get("id") or f"p{len(printers) + 1}")[:32], "name": name, "units": units,
-                         "ip": ip if re.fullmatch(host, ip) else "", "serial": "" if kl else serial,
+                         "ip": ip if re.fullmatch(host, ip) else "", "serial": serial if item.get("type") in SERIALED or not kl else "",
                          "type": item["type"] if kl else "bambu",
                          "user": str(item.get("user") or "").strip()[:32] if item.get("type") == "prusalink" else "",
                          "orca": str(item.get("orca") or "").strip()[:120] if kl else ""})
@@ -53,6 +54,11 @@ def parse_printers(value: object) -> list[dict]:
 
 def cfs(p: dict) -> bool:
     return p.get("type") == "creality" and any(u["kind"] == "mmu" for u in p.get("units", []))
+
+
+def reports(p: dict) -> bool:
+    """The printer itself says what each slot holds, so slices don't fill its slots."""
+    return cfs(p) or p.get("type") == "flashforge"
 
 
 def printer_by_id(pid: object) -> dict | None:

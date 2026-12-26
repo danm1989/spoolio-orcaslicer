@@ -638,7 +638,7 @@
     const KINDS = { ams: 4, ht: 1, ext: 1, mmu: 4, tool: 1 };
     const RANK = { ams: 0, ht: 1, ext: 2, mmu: 3, tool: 4 };
     const GROW = { mmu: 16, tool: 8 };
-    const NET = { klipper: "Moonraker", prusalink: "PrusaLink", octoprint: "OctoPrint", creality: "Creality Print" };
+    const NET = { klipper: "Moonraker", prusalink: "PrusaLink", octoprint: "OctoPrint", creality: "Creality Print", flashforge: "Flashforge" };
     const CFS = function (i) { return (Math.floor(i / 4) + 1) + "ABCD"[i % 4]; };
     const sameMat = function (a, b) {
       a = String(a).toUpperCase().replace(/[^A-Z0-9]/g, ""); b = String(b).toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -691,13 +691,20 @@
     }
 
     function cfsSize() {
-      // A Creality printer with a CFS gets a CFS unit with a slot for each one the printer reports.
+      // A Creality printer with a CFS gets a CFS unit with a slot for each one the printer reports,
+      // and a Flashforge printer a toolhead for each one it reports.
       let grew = false;
       cfg.forEach(function (p) {
-        if (p.type !== "creality" || (liveData.links || {})[p.id] !== "live") return;
+        if ((p.type !== "creality" && p.type !== "flashforge") || (liveData.links || {})[p.id] !== "live") return;
         const lv = liveByLink(p.id);
         const cu = lv && lv.units.find(function (x) { return x.kind === "cfs"; });
         if (!cu || !cu.trays.length) return;
+        if (p.type === "flashforge") {
+          let h = p.units.find(function (x) { return x.kind === "tool"; });
+          if (!h) { h = { kind: "tool", slots: [] }; p.units.push(h); }
+          while (h.slots.length < Math.min(cu.trays.length, GROW.tool)) { h.slots.push(null); grew = true; }
+          return;
+        }
         let u = p.units.find(function (x) { return x.kind === "mmu"; });
         if (!u) {
           u = { kind: "mmu", slots: [] };
@@ -991,8 +998,8 @@
           return '<span class="live-dot' + (kl.age > 180 ? " stale" : "") + '"></span>Live via ' + NET[p.type] +
             (kl.books ? '<span class="kchip" title="The printer is linked to Spoolman and books usage itself">Printer Books Usage</span>' : "");
         }
-        if (ks === "auth") return NET[p.type] + (p.type === "prusalink" ? " refused the password" : " refused the API key");
-        if (ks === "unreachable") return "Can't reach " + esc(p.ip) + (p.type === "creality" ? " - is the printer on?" : " - is " + NET[p.type] + " running?");
+        if (ks === "auth") return p.type === "flashforge" ? "The printer refused the serial number or check code" : NET[p.type] + (p.type === "prusalink" ? " refused the password" : " refused the API key");
+        if (ks === "unreachable") return "Can't reach " + esc(p.ip) + (p.type === "creality" || p.type === "flashforge" ? " - is the printer on?" : " - is " + NET[p.type] + " running?");
         return "Connecting to " + esc(p.ip) + "...";
       }
       if (!p.ip || !p.has_code) return "";
@@ -1010,7 +1017,7 @@
 
     function linkForm(p) {
       const t = p.draft || p.type || "bambu";
-      const seg = '<div class="lseg"><span>Printer Type</span><div class="kseg">' + [["bambu", "Bambu Lab"], ["klipper", "Klipper (Moonraker)"], ["prusalink", "PrusaLink"], ["octoprint", "OctoPrint"], ["creality", "Creality Print"]].map(function (x) {
+      const seg = '<div class="lseg"><span>Printer Type</span><div class="kseg">' + [["bambu", "Bambu Lab"], ["klipper", "Klipper (Moonraker)"], ["prusalink", "PrusaLink"], ["octoprint", "OctoPrint"], ["creality", "Creality Print"], ["flashforge", "Flashforge"]].map(function (x) {
         return '<button class="' + (t === x[0] ? "on" : "") + '" data-act="link-type" data-t="' + x[0] + '" data-p="' + esc(p.id) + '">' + x[1] + '</button>';
       }).join("") + '</div></div>';
       const bar = '<div class="bar"><button class="sbtn" data-act="link-save" data-p="' + esc(p.id) + '">Save</button>' +
@@ -1042,6 +1049,14 @@
           '<label>Printer Address<input data-f="ip" value="' + esc(ip) + '" placeholder="192.168.1.80" autocomplete="off"></label>' +
           bar + test + note("For Creality K1 and K2 printers on stock firmware. The address is on the printer&#39;s screen under Settings > Network. " +
           "Spoolio only reads from the printer and never sends G-code. If your printer is rooted and runs Moonraker, choose Klipper (Moonraker) instead.") + '</div>';
+      }
+      if (t === "flashforge") {
+        return '<div class="linkform" data-t="flashforge">' + seg +
+          '<label>Printer Address<input data-f="ip" value="' + esc(ip) + '" placeholder="192.168.1.90" autocomplete="off"></label>' +
+          '<label>Serial Number<input data-f="serial" value="' + esc(t === p.type ? p.serial || "" : "") + '" placeholder="Starts with SN" autocomplete="off"></label>' +
+          '<label>Check Code<input data-f="code" type="password" autocomplete="off" placeholder="' + (saved || "Shown on the printer") + '"></label>' +
+          bar + test + note("For Flashforge printers on stock firmware, such as the Creator 5 Pro. The address, serial number and check code are on the printer&#39;s screen in its network settings. " +
+          "Spoolio keeps the check code on this computer, only reads from the printer and never sends G-code. If your printer runs Klipper firmware with Moonraker, choose Klipper (Moonraker) instead.") + '</div>';
       }
       if (t === "klipper") {
         return '<div class="linkform" data-t="klipper">' + seg +
@@ -1204,9 +1219,10 @@
       const cr = p.type === "creality" && u.kind === "mmu";
       const n = u.kind === "ext" ? "E" : u.kind === "tool" ? "T" + si : cr ? CFS(si) : u.kind === "mmu" ? si : si + 1;
       const on = act && act.unit === u.kind && act.slot === si;
-      const cu = cr && lv && (liveData.links || {})[p.id] === "live" ? lv.units.find(function (x) { return x.kind === "cfs"; }) : null;
+      const rep = cr || (p.type === "flashforge" && u.kind === "tool");
+      const cu = rep && lv && (liveData.links || {})[p.id] === "live" ? lv.units.find(function (x) { return x.kind === "cfs"; }) : null;
       const said = saidLine(s, cu && cu.trays[si]);
-      return '<div class="ams-cell' + (on ? " active" : "") + (cr ? " col" : "") + '"' + (auto ? ' title="The active spool in Moonraker"' : "") + '><div class="ams-n">' + n + '</div>' +
+      return '<div class="ams-cell' + (on ? " active" : "") + (rep ? " col" : "") + '"' + (auto ? ' title="The active spool in Moonraker"' : "") + '><div class="ams-n">' + n + '</div>' +
         x + card + said + (open ? pickerHtml() : "") + '</div>';
     }
 
@@ -1346,7 +1362,7 @@
       const bar = '<div class="bar">' +
         (live ? "" : '<button class="sbtn primary" data-act="link" data-p="' + esc(p.id) + '">Live Link</button>') +
         (kl ? (p.units.some(function (u) { return u.kind === "tool"; }) ? "" : '<button class="sbtn" data-act="add-unit" data-kind="tool" data-p="' + esc(p.id) + '">+ Toolhead</button>') +
-        (hh || p.units.some(function (u) { return u.kind === "mmu"; }) ? "" : '<button class="sbtn" data-act="add-unit" data-kind="mmu" data-p="' + esc(p.id) + '">' + (p.type === "creality" ? "+ CFS" : "+ MMU") + '</button>') :
+        (hh || p.type === "flashforge" || p.units.some(function (u) { return u.kind === "mmu"; }) ? "" : '<button class="sbtn" data-act="add-unit" data-kind="mmu" data-p="' + esc(p.id) + '">' + (p.type === "creality" ? "+ CFS" : "+ MMU") + '</button>') :
         live ? "" : '<button class="sbtn" data-act="add-unit" data-kind="ams" data-p="' + esc(p.id) + '">+ AMS</button>' +
         '<button class="sbtn" data-act="add-unit" data-kind="ht" data-p="' + esc(p.id) + '">+ AMS HT</button>') +
         (hasExt || live || kl ? "" : '<button class="sbtn" data-act="add-unit" data-kind="ext" data-p="' + esc(p.id) + '">+ External Spool</button>') +
@@ -1358,6 +1374,8 @@
         (p.type === "creality" && live ? '<div class="ams-note">' + (p.units.some(function (u) { return u.kind === "mmu"; }) ?
         "The CFS tells Spoolio what material and colour is in each slot, but not which Spoolman spool it is. Assign the spool in each slot here, and Spoolio books each slot&#39;s filament to it." :
         "Assign the spool on the toolhead here. Spoolio books each finished print to it.") + '</div>' :
+        p.type === "flashforge" && live ? '<div class="ams-note">The printer tells Spoolio what material and colour is on each toolhead and which one is printing, but not which Spoolman spool it is. ' +
+        "Assign the spool on each toolhead here. The printer doesn&#39;t report how much filament a print used, so Spoolio books the grams from your last slice.</div>" :
         kl && live ? '<div class="ams-note">' + (hh && !total ? "The gates and their spools come from Happy Hare." :
         (hh ? "The MMU gates come from Happy Hare. " : "") + 'Assign the spool on each toolhead' + (hh ? " here." : " or MMU gate here.") +
         ' Spoolio uses them to book each tool&#39;s filament.') + '</div>' :
@@ -1400,7 +1418,9 @@
         return tray ? { label: p && p.type === "creality" ? "CFS " + CFS(t.slot) : "Gate " + t.slot, tray: tray } : null;
       }
       const id = unit ? unit.slots[t.slot] || (unit.slots.length === 1 ? lv.active_spool : null) : lv.active_spool;
-      const tray = spoolTray(id);
+      const fu = p && p.type === "flashforge" ? lv.units.find(function (u) { return u.kind === "cfs"; }) : null;
+      const fg = fu && fu.trays[t.slot];
+      const tray = spoolTray(id) || (fg && !fg.empty ? fg : null);
       return tray ? { label: "T" + t.slot, tray: tray } : null;
     }
 
@@ -1763,7 +1783,7 @@
         const get = function (f) { const i = form && form.querySelector('[data-f="' + f + '"]'); return i ? i.value.trim() : ""; };
         const box = form && form.querySelector(".ktest");
         if (box) box.innerHTML = tests[p.id] = "Testing...";
-        orca.postMessage({ type: "printer_test", id: p.id, kind: form.dataset.t, host: get("ip"), code: get("code"), user: get("user") });
+        orca.postMessage({ type: "printer_test", id: p.id, kind: form.dataset.t, host: get("ip"), code: get("code"), user: get("user"), serial: get("serial") });
         return;
       } else if (p && act === "link") {
         delete p.draft;
@@ -1777,7 +1797,7 @@
         const code = act === "link-save" ? val("code") : "";
         const kt = form && NET[form.dataset.t] ? form.dataset.t : "";
         p.ip = act === "link-save" ? val("ip") : "";
-        p.serial = act === "link-save" && !kt ? val("serial") : "";
+        p.serial = act === "link-save" && (!kt || kt === "flashforge") ? val("serial") : "";
         if (act === "link-remove") p.has_code = false;
         if (act === "link-save") {
           p.type = kt || "bambu";

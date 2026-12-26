@@ -268,9 +268,11 @@ def _job_fetch(dev_id: str, run_id: str) -> None:
 # Imported last, as these modules import this one too.
 from .live.common import _live, _live_lock, _local, _tls
 from .live.creality import cr_fetch_job
+from .live.flashforge import ff_fetch_job
 from .live.moonraker import mr_fetch_job
 from .live.octoprint import op_fetch_job
 from .live.prusalink import pl_fetch_job
 from .usage import _usage_lock, usage_load, usage_save
 
-NET_FETCH = {"klipper": mr_fetch_job, "prusalink": pl_fetch_job, "octoprint": op_fetch_job, "creality": cr_fetch_job}
+NET_FETCH = {"klipper": mr_fetch_job, "prusalink": pl_fetch_job, "octoprint": op_fetch_job, "creality": cr_fetch_job,
+             "flashforge": ff_fetch_job}
