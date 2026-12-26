@@ -1,3 +1,46 @@
+## [0.19.0] - 2026-12-26
+
+Rest the pointer on a spool and Spoolio now opens a status card with its usage trend, recent prints and a new drying status that tracks when you last dried a spool. Advanced Tuning has been completely reworked for a better user experience and added support for Flashforge printers over Live Link.
+
+### Added
+- Added a status card for each spool. Rest your pointer on a spool for a few seconds to see how its weight has dropped, with a trend line to approximately when it runs out, where the filament went, its last print and when it's next due for drying. A chip in the title shows if the spool is busy or overdue for drying. The figures come from the prints Spoolio has booked. To keep the plain tooltip, turn off Show Stats Tooltip in Appearance > Configure Spool Cards.
+
+- Added drying tracking. Edit Spool > Storage has a Last Dried date with Dried Today and Clear buttons, and the Filament step has Dry Every (Days). Both are saved in Spoolman as extra fields, which Spoolio creates the first time you use them, so you can also edit them in Spoolman. The status card shows when a spool is due to be dried again and marks it overdue once that date has passed. Leave Dry Every empty if you don't want a due date.
+
+- Added a way to pick OrcaSlicer settings by name. Edit Spool > OrcaSlicer Settings has a new Other Settings tab with a searchable list of 102 filament settings, such as fan speeds, retraction and G-code. Each one shows the value from your base preset, so you can see what you're changing. Pick a setting, choose which printer and nozzle it's for, enter the new value and select Add.
+
+- Added a Flashforge live link for printers on stock firmware, such as the Creator 5 Pro ([#25](https://github.com/danm1989/spoolio-orcaslicer/issues/25) (@TMTYD)). Choose Flashforge when you add a printer, then enter its address, serial number and check code from the network settings on its screen. The Printer tab shows the material and colour on each toolhead, which one is printing and the print progress. Assign a spool to each toolhead and Spoolio books each filament to the toolhead it printed from. The printer doesn't report how much filament it used, so the grams come from your last slice. Note: If you cancel a multi-colour print, Spoolio books the same share of each filament, so those grams are an estimate.
+
+### Changed
+- Spoolio now installs from a single wheel (.whl) file instead of a separate .py file for each system. Spoolio has grown a lot since its first release, so its code is now split into modules by feature, which will make it easier to maintain from here on. Nothing changes in how it works. If you installed the .py file by hand, remove it once the wheel is installed.
+
+- Advanced Tuning is now part of Save OrcaSlicer Settings (previously Sync All Settings). Flow ratio, pressure advance, max volumetric speed and retraction are saved like any other OrcaSlicer setting. In Edit Spool > OrcaSlicer Settings, a new Calibrated Values grid has a row for each nozzle size and a column for each nozzle type, such as Standard and High Flow. Fill in only what's different: an empty box uses its nozzle size row first, then its nozzle type column, then the top-left box. Pick a printer at the top for values that only apply to that printer.
+
+- If you currently use Advanced Tuning, a Move Values popup offers to copy your values from the old tuning fields into OrcaSlicer Settings. Your presets don't change. Until you move them, Spoolio keeps reading the old fields, so you don't lose anything if you pick Not Now. Settings keeps a reminder with a Move Values link. After the move, the old fields stay in Spoolman unless you choose Delete Old Fields.
+
+- The prompt after a slice that offers to save a new pressure advance value now saves it for that printer in OrcaSlicer Settings.
+
+- The Save From OrcaSlicer button is now called Load From OrcaSlicer. It fills in the boxes for the nozzle selected in OrcaSlicer, unsaved changes included.
+
+- Map Matching Spoolman Extra Fields is now called Match Spoolman Extra Fields, with a clearer hint on how it works.
+
+- The presets card has a new Where Values Come From list. It shows the order Spoolio uses when two places give the same setting: saved OrcaSlicer settings first, then matching Spoolman extra fields, then Spoolman's own fields, such as colour, temperatures, density and cost, then the base preset.
+
+- Review Settings now shows each filament or spool as a panel you can open and close, with the number of settings it holds, instead of one long list.
+
+- Spoolio now makes a separate preset for each nozzle size when the sizes need different values, with the size in its name, such as (0.4 nozzle). Sizes that share the same values stay in one preset. Note: Some of your presets will be renamed on the next sync.
+
+- Presets built on a Bambu Lab base preset now start with Bambu, so OrcaSlicer shows the Bambu logo next to them.
+
+### Fixed
+- Fixed a flow ratio or other setting saved for one printer in OrcaSlicer Settings being overridden by the tuning value for all printers ([#21](https://github.com/danm1989/spoolio-orcaslicer/issues/21) (@whipstein)). The printer's own value now takes priority, and moving your tuning values no longer deletes it. Spoolio's old tuning fields also stop logging "skipped" warnings in the diagnostic log on every sync.
+
+- Fixed values saved for each nozzle type, such as max volumetric speed, showing the first value for every nozzle type in OrcaSlicer.
+
+- Fixed Spoolio picking another brand's base preset in some cases, instead of that brand's own preset.
+
+- Fixed multicolour filaments showing as a grey square in the preset list. The square now uses the most vivid of the spool's colours.
+
 ## [0.18.0] - 2026-12-17
 
 Settings and tuning values can now be different for each nozzle size, Edit Spool gets an OrcaSlicer Settings step, and Sync moves to the top bar. There are also three bug fixes, for searching the Spoolman Catalogue, an empty permission window in OrcaSlicer, and base presets for copied printer profiles, plus two small touches to the Settings and Appearance pages and the source button.
