@@ -6,7 +6,7 @@ import json
 import re
 
 from .core import _cells, _nsz, _spool_cache, cfg, cfg_edit, log
-from .keys import DEC_RX, NZ_ORDER, PRESET_RESERVED_KEYS
+from .keys import DEC_RX, EXTS, NZ_ORDER, PRESET_RESERVED_KEYS
 from .orca_sets import SET_NAMES
 
 OS_KEY = "orca_settings"
@@ -68,37 +68,60 @@ def _osc(sc: str) -> tuple[str, str]:
 NZ_LONG = sorted(NZ_ORDER, key=len, reverse=True)
 
 
-def _otype(sc: str) -> tuple[str, str]:
-    """ "H2C 0.6mm High Flow" -> ("H2C 0.6mm", "High Flow")."""
-    s = sc.strip()
-    for t in NZ_LONG:
-        if s.casefold().endswith(t.casefold()):
-            rest = s[:-len(t)]
-            if not rest or rest[-1] in " @(-":
-                return rest.strip(" @(-"), t
-    return s, ""
+def _otype(sc: str, pns: set = frozenset()) -> tuple[str, str]:
+    """ "H2C 0.6mm High Flow" -> ("H2C 0.6mm", "High Flow"), "X2D Bowden High Flow" -> ("X2D", "Bowden High Flow")."""
+    s, out = sc.strip(), []
+    for names in (NZ_LONG, EXTS):
+        if s.casefold() in pns:
+            break
+        for t in names:
+            if s.casefold().endswith(t.casefold()):
+                rest = s[:-len(t)]
+                if not rest or rest[-1] in " @(-":
+                    s = rest.strip(" @(-")
+                    out.insert(0, t)
+                    break
+    return s, " ".join(out)
+
+
+def _tpart(t: str) -> tuple[str, str]:
+    """ "Bowden High Flow" -> ("bowden", "high flow"), either part may be empty."""
+    s = t.casefold()
+    e = next((e.casefold() for e in EXTS if s.startswith(e.casefold())), "")
+    return e, s[len(e):].strip()
+
+
+def _tfit(t: str, n: str) -> bool:
+    """Whether a scope's type covers one nozzle: "Bowden" and "High Flow" both cover "Bowden High Flow"."""
+    (e, x), (ne, nx) = _tpart(t), _tpart(n)
+    return (not e or e == ne) and (not x or x == nx)
+
+
+def _trank(t: str) -> int:
+    e, x = _tpart(t)
+    return (2 if e else 0) + (1 if x else 0)
 
 
 def _ohit(sc: str, pns: set, size: str, vnt: list) -> tuple[int, str] | None:
     """How specific a scope is for one preset, or None when it doesn't reach it.
-    Nozzle size counts most, then printer, then nozzle type: 7 = printer, size and type ... 0 = "*"."""
+    Nozzle size counts most (8), then printer (4), then extruder type (2), then nozzle type (1); 0 = "*"."""
     s = sc.strip()
     if s == "*":
         return 0, ""
     if s.casefold() in pns:
-        return 2, ""
-    rest, t = _otype(s)
-    if t and (len(vnt) < 2 or t.casefold() not in {x.casefold() for x in vnt}):
+        return 4, ""
+    rest, t = _otype(s, pns)
+    if t and (len(vnt) < 2 or not any(_tfit(t, x) for x in vnt)):
         return None
-    r = 1 if t else 0
+    r = _trank(t)
     if not rest:
         return (r, t) if t else None
     if rest.casefold() in pns:
-        return r + 2, t
+        return r + 4, t
     pn, sz = _osc(rest)
     if not sz or sz != size or (pn and pn not in pns):
         return None
-    return r + 4 + (2 if pn else 0), t
+    return r + 8 + (4 if pn else 0), t
 
 
 def _oscope(printer: str = "", size: str = "", typ: str = "") -> str:
@@ -120,7 +143,7 @@ def _os_sizes(m: dict, pns: set) -> set:
     out = set()
     for sc in m:
         if sc != "*" and m[sc] and sc.strip().casefold() not in pns:
-            pn, sz = _osc(_otype(sc)[0])
+            pn, sz = _osc(_otype(sc, pns)[0])
             if sz and (not pn or pn in pns):
                 out.add(sz)
     return out
@@ -139,7 +162,7 @@ def _os_res(m: dict, pns: set, size: str, vnt: list | None = None, base: str = "
         bc = _cells(_bval(base, k)) if base else []
         cells, used = [], []
         for i, n in enumerate(vs):
-            c = [(r, sc) for r, sc, t in hk if not t or t.casefold() == n.casefold()]
+            c = [(r, sc) for r, sc, t in hk if _tfit(t, n)]
             if c:
                 sc = c[-1][1]
                 v = _cells(m[sc][k])
@@ -234,14 +257,52 @@ def fs_scan() -> list[dict]:
         nv, ov = ed.config_value(k), sel.config_value(k)
         if nv is None or nv == ov:
             continue
-        items.append({"id": f"{e['json']['name']}|{k}", "k": k, "label": fs_label(k), "new": nv, "old": ov,
+        x = {"id": f"{e['json']['name']}|{k}", "k": k, "label": fs_label(k), "new": nv, "old": ov, "full": nv,
                       "nshow": fs_show(nv), "oshow": fs_show(ov), "base": (e["os"].get(k) or (None, None))[1],
                       "preset": e["json"]["name"], "printer": pr, "size": size, "pns": e["pns"],
                       "vnt": e.get("vnt") or [], "bp": e["json"]["inherits"],
                       "nscope": f"{pr} {size}mm" if size else "",
                       "ent": "spool" if spool else "filament", "eid": sp.get("id") if spool else f.get("id"), "fid": f.get("id"),
-                      "name": str(f.get("name") or f"Spool #{sp.get('id')}"), "c": _first_hex(f)})
+                      "name": str(f.get("name") or f"Spool #{sp.get('id')}"), "c": _first_hex(f)}
+        items += _fs_split(x)
     return items[:40]
+
+
+def _tgts(new: list, old: list, vnt: list) -> list[tuple[str, list[int]]]:
+    """The nozzle types one edit changed, as [(type, cells)]; a whole extruder is one when it got a single value.
+    [("", [])] when the edit is for every nozzle."""
+    if len(vnt) < 2 or not len(new) == len(old) == len(vnt) or not all(v == "nil" or re.fullmatch(DEC_RX, v) for v in new + old):
+        return [("", [])]
+    ch = [i for i in range(len(vnt)) if new[i] != old[i]]
+    if not ch or len(ch) == len(vnt) and (not _mixed(vnt) or len(set(new)) == 1):
+        return [("", [])]
+    out = []
+    for e in EXTS if _mixed(vnt) else ():
+        xs = [i for i, n in enumerate(vnt) if _tfit(e, n)]
+        if set(xs) <= set(ch) and len({new[i] for i in xs}) == 1:
+            out.append((e, xs))
+            ch = [i for i in ch if i not in xs]
+    return out + [(vnt[i], [i]) for i in ch]
+
+
+def _cell(v: object, i: int):
+    c = _cells(v)
+    return None if v is None else c[i] if i < len(c) else c[0]
+
+
+def _fs_split(x: dict) -> list[dict]:
+    """One edit as one row per nozzle type it changed."""
+    nc, oc = _cells(x["new"]), _cells(x["old"])
+    out = []
+    for t, xs in _tgts(nc, oc, x["vnt"]):
+        if not t:
+            return [x]
+        i = xs[0]
+        same = len({oc[j] for j in xs}) == 1
+        out.append({**x, "id": f"{x['id']}|{t}", "label": f"{x['label']} ({t})", "cell": i,
+                    "new": ",".join(nc[j] if j in xs else v for j, v in enumerate(oc)),
+                    "nshow": fs_show(nc[i]), "oshow": fs_show(oc[i] if same else ", ".join(oc[j] for j in xs))})
+    return out
 
 
 def fs_check(items: list[dict]) -> dict:
@@ -254,7 +315,10 @@ def fs_check(items: list[dict]) -> dict:
             got[key] = _os((sm_req("GET", f"{x['ent']}/{x['eid']}") or {}).get("extra"))
         m = got[key]
         cur = _os_res(m, set(x["pns"]), x["size"], x["vnt"], x["bp"]).get(x["k"], (None, None))[1]
-        x["clash"] = cur is not None and cur != x["base"] and cur != x["new"]
+        bv, nv = x["base"], x["new"]
+        if "cell" in x:
+            cur, bv, nv = (_cell(v, x["cell"]) for v in (cur, bv, nv))
+        x["clash"] = cur is not None and cur != bv and cur != nv
         x["sm"] = cur
         x["smshow"] = fs_show(cur) if cur is not None else ""
     own = _fs_own(items) if parse_presets(cfg().get("presets"))["extra_map"] else {}
@@ -302,7 +366,7 @@ def _fs_own(items: list[dict]) -> dict:
             if not ft or k == OS_KEY:
                 continue
             eid = x["eid"] if ent == x["ent"] else x.get("fid")
-            v = _own_val(x["new"], ft)
+            v = _own_val(x["full"], ft)
             if eid and v is not None:
                 out[x["id"]] = [ent, eid, v]
             break
@@ -321,29 +385,47 @@ def _fs_write(ent: str, eid, fn) -> None:
     sm_patch(f"{ent}/{eid}", {"extra": _extra_raw({OS_KEY: json.dumps(m, sort_keys=True) if m else ""}, raw)})
 
 
+def _os_top(m: dict, hits: list, k: str, n: str) -> tuple | None:
+    """The (scope, its type, value) one nozzle uses."""
+    return next(((sc, t, m[sc][k]) for _, sc, t in reversed(hits) if k in m[sc] and _tfit(t, n)), None)
+
+
+def _pa_on(m: dict, hits: list, sc: str, rank: int) -> None:
+    """A pressure advance value does nothing while its switch is off."""
+    for hr, s2, _ in hits:
+        if hr > rank and m[s2].get("enable_pressure_advance") == "0":
+            del m[s2]["enable_pressure_advance"]
+    m.setdefault(sc, {})["enable_pressure_advance"] = "1"
+
+
 def _fs_put(m: dict, x: dict, how: str) -> None:
     """One edit into orca_settings, cleared from the narrower scopes that would hide it here.
     When only some nozzle types changed, each goes in under its own nozzle type."""
     vnt, k = x.get("vnt") or [], x["k"]
     hits = _os_hits(m, set(x["pns"]), x["size"], vnt)
-    r = {"all": 0, "printer": 2, "nozzle": 6}[how]
+    r = {"all": 0, "printer": 4, "nozzle": 12}[how]
     nc, oc = _cells(x["new"]), _cells(x["old"])
-    one = [""]
-    if len(vnt) > 1 and len(nc) == len(oc) == len(vnt) and all(re.fullmatch(DEC_RX, v) for v in nc + oc):
-        ch = [i for i in range(len(vnt)) if nc[i] != oc[i]]
-        if 0 < len(ch) < len(vnt):
-            one = [vnt[i] for i in ch]
-    for t in one:
-        rt = r + (1 if t else 0)
+    for t, xs in _tgts(nc, oc, vnt):
+        rt = r + _trank(t)
+        was = {i: _os_top(m, hits, k, n) for i, n in enumerate(vnt) if i not in xs} if t else {}
         for hr, sc, ht in hits:
-            if hr > rt and (how == "all" or hr & 2) and (not t or not ht or ht == t) or hr == 0 and how == "all" and x.get("own"):
+            if hr > rt and (how == "all" or hr & 4) and (not t or any(_tfit(ht, vnt[i]) for i in xs)) or hr == 0 and how == "all" and x.get("own"):
                 m[sc].pop(k, None)
         if how == "all" and x.get("own"):
+            if k == "pressure_advance":
+                _pa_on(m, hits, "*", 0)
             return
-        v = nc[vnt.index(t)] if t else x["new"]
+        same = len(nc) == len(vnt) > 1 and len(set(nc)) == 1 and re.fullmatch(DEC_RX, nc[0])
+        v = nc[xs[0]] if t else nc[0] if same else x["new"]
         sc = next((s2 for hr, s2, ht in hits if hr == rt and ht == t), None) or \
-            _oscope("" if r == 0 else x["printer"], x["size"] if r == 6 else "", t)
+            _oscope("" if r == 0 else x["printer"], x["size"] if r == 12 else "", t)
         m.setdefault(sc, {})[k] = v
+        if k == "pressure_advance":
+            _pa_on(m, hits, sc, rt)
+        # The nozzles this edit isn't for keep the value they had.
+        for i, w in was.items():
+            if w and k not in m[w[0]]:
+                m.setdefault(f"{w[0][:len(w[0]) - len(w[1])].strip()} {vnt[i]}".strip(), {})[k] = _cell(w[2], i)
 
 
 def fs_apply(pick: object, never: bool = False) -> dict:
@@ -406,6 +488,7 @@ def fs_remove(ent: object, eid: object, sc: object = None, k: object = None) -> 
 from .presets import (
     _bval,
     _dec,
+    _mixed,
     _orca_base,
     _orca_fits,
     _papi,

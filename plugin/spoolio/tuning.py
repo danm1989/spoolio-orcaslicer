@@ -17,7 +17,7 @@ from .core import (
     log,
     source,
 )
-from .keys import NZ, NZ_KEYS, PA_BY, PA_BYN, SZ, SZ_KEYS, TUNE, TUNE_KEYS, TUNE_OLD
+from .keys import EXTS, NZ, NZ_KEYS, PA_BY, PA_BYN, SZ, SZ_KEYS, TUNE, TUNE_KEYS, TUNE_OLD
 
 
 def _nmap(v: object, n: int = 30) -> dict:
@@ -136,24 +136,28 @@ def tune_orca() -> dict:
             col = [_num_or(x) for x in _cells(p.config_value(t[3]))]
             m = {n: col[i] for i, n in enumerate(vnt) if i < len(col) and col[i] is not None}
             if len(set(m.values())) > 1:
+                for e in EXTS if _mixed(vnt) else ():
+                    xs = [n for n in m if _tfit(e, n)]
+                    if xs and len({m[n] for n in xs}) == 1:
+                        m = {e: m[xs[0]], **{n: v for n, v in m.items() if n not in xs}}
                 nz[t[0]] = m
     groups = _groups(pb)
     c = parse_presets(cfg().get("presets"))
     who = next((x["name"] for x in printers_cfg()
                 if pr in groups.get(c["printers"].get(x["id"], {}).get("group") or _guess(x, groups), [])), "")
     name = p.name.split("/")[-1] if p.name.startswith("_local/") else p.name
-    return {"ok": True, "vals": vals, "nz": nz, "printer": who, "preset": name, "size": _nsz(pr)}
+    return {"ok": True, "vals": vals, "nz": nz, "printer": who, "preset": name, "size": _nsz(pr), "both": _mixed(vnt)}
 
 
-def _tune_item(src: str, sp: dict, p: dict, k: str, old, new, lvl: str) -> dict | None:
+def _tune_item(src: str, sp: dict, p: dict, k: str, old, new, lvl: str, ext: str = "") -> dict | None:
     if new is None or old is not None and abs(float(new) - float(old)) < 1e-6:
         return None
     f = sp.get("filament") or {}
-    iid = f"{f.get('id')}|{sp.get('id') if lvl == 'spool' else ''}|{p['id']}|{k}|{new}"
+    iid = f"{f.get('id')}|{sp.get('id') if lvl == 'spool' else ''}|{p['id']}{ext and "/" + ext}|{k}|{new}"
     if iid in (cfg().get("tune_skip") or []):
         return None
-    return {"id": iid, "src": src, "fid": f.get("id"), "sid": sp.get("id"), "lvl": lvl, "k": k,
-            "label": next(t[2] for t in TUNE if t[0] == k), "pid": p["id"], "printer": p["name"],
+    return {"id": iid, "src": src, "fid": f.get("id"), "sid": sp.get("id"), "lvl": lvl, "k": k, "ext": ext,
+            "label": next(t[2] for t in TUNE if t[0] == k) + (f" ({ext})" if ext else ""), "pid": p["id"], "printer": p["name"],
             "name": str(f.get("name") or f"Spool #{sp.get('id')}"), "c": _first_hex(f), "old": old, "new": new}
 
 
@@ -196,8 +200,8 @@ def live_tune() -> list[dict]:
     with _live_lock:
         states = [dict(st) for st in _live["printers"].values() if st.get("kind") != "net" and st.get("link") in prs]
     for st in states:
-        trays = [t for u in st["units"].values() for t in u.values()] + ([st["ext"]] if st["ext"] else [])
-        for t in trays:
+        trays = [(n, t) for n, u in st["units"].items() for t in u.values()] + ([(None, st["ext"])] if st["ext"] else [])
+        for n, t in trays:
             if _int(t.get("cali_idx"), -1) < 0:
                 continue
             sp = next((tags[i] for i in _tag_ids(t.get("tray_uuid")) if i in tags), None)
@@ -205,11 +209,19 @@ def live_tune() -> list[dict]:
             if not sp or k is None:
                 continue
             p = prs[st["link"]]
-            pns = {p["name"].casefold(), (c["printers"].get(p["id"], {}).get("group") or "").casefold()} - {""}
-            cur = _os_res(_os_of(sp, c["per"], c), pns, "").get("pressure_advance")
+            g = c["printers"].get(p["id"], {}).get("group") or ""
+            pns = {p["name"].casefold(), g.casefold()} - {""}
+            e, vnt = "", []
+            if g in _snap["ext"]:
+                # Direct drive and Bowden need their own value, so ask only when the AMS says which one it feeds.
+                e = _snap["ext"][g].get((st.get("feeds") or {}).get(n), "")
+                if not e:
+                    continue
+                vnt = [f"{e} {x}" for x in _snap["nz"].get(g) or ["Standard"]] * 2
+            cur = _os_res(_os_of(sp, c["per"], c), pns, "", vnt).get("pressure_advance")
             mine = c["per"] == "spool" and any("pressure_advance" in x for sc, x in _os(sp.get("extra")).items()
-                                               if sc.strip().casefold() in pns)
-            it = _tune_item("printer", sp, p, "pa", _n1(cur[1]) if cur else None, k, "spool" if mine else "fil")
+                                               if (_otype(sc, pns)[0] if e else sc.strip()).casefold() in pns)
+            it = _tune_item("printer", sp, p, "pa", _n1(cur[1]) if cur else None, k, "spool" if mine else "fil", e)
             if it:
                 out.append(it)
     return out
@@ -344,13 +356,14 @@ def tune_apply(ids: object, save: bool) -> dict:
             ent, eid = ("spool", x["sid"]) if x["lvl"] == "spool" else ("filament", x["fid"])
 
             def edit(m, x=x):
-                pc = x["printer"].casefold()
+                pc, e = x["printer"].casefold(), x["ext"]
                 for sc in list(m):
-                    rest, t = _otype(sc)
-                    if t and rest.casefold() == pc:
+                    rest, t = _otype(sc, {pc})
+                    if t and rest.casefold() == pc and (not e or _tpart(t)[0] == e.casefold()):
                         m[sc].pop("pressure_advance", None)
-                sc = next((k for k in m if k.strip().casefold() == pc), x["printer"])
-                m.setdefault(sc, {})["pressure_advance"] = _tfmt(x["new"])
+                to = _oscope(x["printer"], "", e)
+                sc = next((k for k in m if k.strip().casefold() == to.casefold()), to)
+                m.setdefault(sc, {}).update(pressure_advance=_tfmt(x["new"]), enable_pressure_advance="1")
             _fs_write(ent, eid, edit)
     except Exception as exc:
         log.warning("Saving tuning to Spoolman failed: %s", exc)
@@ -365,7 +378,18 @@ def tune_apply(ids: object, save: bool) -> dict:
 # Imported last, as these modules import this one too.
 from .live.common import _live, _live_lock
 from .plate import _plate
-from .presets import _dec, _groups, _guess, _nzs, _papi, _pmap, parse_presets, presets_sync
+from .presets import (
+    _dec,
+    _groups,
+    _guess,
+    _mixed,
+    _nzs,
+    _papi,
+    _pmap,
+    _snap,
+    parse_presets,
+    presets_sync,
+)
 from .printers import printers_cfg
 from .spoolman import _first_hex, _sm_err, _tag_ids, sm_req, spool_tags
-from .sync_all import _fs_write, _os, _os_of, _os_res, _otype
+from .sync_all import _fs_write, _os, _os_of, _os_res, _oscope, _otype, _tfit, _tpart

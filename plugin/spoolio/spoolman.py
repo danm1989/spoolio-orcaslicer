@@ -213,7 +213,7 @@ def _use_data() -> dict:
     szs = {x for v in psz.values() for x in v}
     return {"use_printers": prs if c["on"] else [], "use": c["use"],
             "fs": c["on"] and c["sync"]["on"] and source() == "spoolman",
-            "tune": {"per": c["per"], "printers": [p["name"] for p in prs], "pnz": pnz, "legacy": bool(_tleg(c)),
+            "tune": {"per": c["per"], "printers": [p["name"] for p in prs], "pnz": pnz, "both": [n for n, g in grp.items() if g in _snap["ext"]], "legacy": bool(_tleg(c)),
                      "psz": {n: v for n, v in psz.items() if len(v) > 1},
                      "nozzles": [n for n in NZ_ORDER if any(n in v for v in pnz.values())],
                      "sizes": sorted(szs, key=float) if len(szs) > 1 else [],

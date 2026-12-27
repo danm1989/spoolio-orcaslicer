@@ -16,6 +16,7 @@ NZ_KEYS = {t[1] + NZ for t in TUNE}
 PA_BYN = PA_BY + NZ
 SZ = "_sizes"
 SZ_KEYS = {t[1] + SZ for t in TUNE}
+EXTS = ("Direct Drive", "Bowden")
 NZ_ORDER = ("Standard", "High Flow", "TPU High Flow", "E3D High Flow", "Extra High Flow")
 TAKE = ("colour", "temps", "dens", "cost")
 PRESET_RESERVED_KEYS = (

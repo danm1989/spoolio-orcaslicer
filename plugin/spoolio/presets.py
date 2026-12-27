@@ -17,6 +17,7 @@ from .core import (
     PLUGIN_VERSION,
     _cells,
     _fnum,
+    _int,
     _nsz,
     _num_or,
     _spool_cache,
@@ -29,6 +30,7 @@ from .core import (
 from .keys import (
     BED_KEYS,
     DEC_RX,
+    EXTS,
     NZ_ORDER,
     ORCA_BOOL,
     ORCA_INT,
@@ -264,7 +266,7 @@ def _bases(pb) -> list[dict]:
 
 
 # Workers read this copy, never OrcaSlicer's live presets, which its own thread moves.
-_snap: dict = {"ok": False, "groups": {}, "bases": [], "dir": None, "vals": {}, "want": set(), "nz": {}, "par": {}, "bn": -1}
+_snap: dict = {"ok": False, "groups": {}, "bases": [], "dir": None, "vals": {}, "want": set(), "nz": {}, "ext": {}, "par": {}, "bn": -1}
 
 
 def _skeys() -> set:
@@ -307,7 +309,7 @@ def psnap() -> None:
             have = vals.setdefault(b["n"], {})
             _read_vals(pb, b["n"], [k for k in keys if k not in have], have)
         groups = _groups(pb)
-        _snap.update(ok=True, groups=groups, bases=bases, dir=_pdir(pb), want=set(), nz=_pnz(pb, groups), par=_ppar(pb),
+        _snap.update(ok=True, groups=groups, bases=bases, dir=_pdir(pb), want=set(), nz=_pnz(pb, groups), ext=_pext(pb, groups), par=_ppar(pb),
                      bn=pb.filaments.size())
     except Exception:
         log.exception("Couldn't read OrcaSlicer's presets")
@@ -347,7 +349,14 @@ def _nzn(v: object) -> str:
 
 
 def _nzs(v: object) -> list[str]:
-    return [_nzn(x) for x in _cells(v) if x]
+    """The nozzle types in an OrcaSlicer list, with the extruder type kept when there are both."""
+    xs = [x for x in _cells(v) if x]
+    return xs if _mixed(xs) else [_nzn(x) for x in xs]
+
+
+def _mixed(vnt: object) -> bool:
+    """True for a printer or filament with both a direct drive and a Bowden extruder."""
+    return all(any(str(x).startswith(e) for x in vnt or []) for e in EXTS)
 
 
 def _pnz(pb, groups: dict) -> dict:
@@ -356,10 +365,26 @@ def _pnz(pb, groups: dict) -> dict:
     for g, names in groups.items():
         p = pb.printers.find_preset(names[0]) if names else None
         try:
-            v = _nzs(p.config_value("printer_extruder_variant")) if p else []
+            v = [_nzn(x) for x in _cells(p.config_value("printer_extruder_variant")) if x] if p else []
         except Exception:
             v = []
         out[g] = [n for n in NZ_ORDER if n in v] + [n for n in dict.fromkeys(v) if n not in NZ_ORDER]
+    return out
+
+
+def _pext(pb, groups: dict) -> dict:
+    """{group: {the printer's own extruder number: "Direct Drive" or "Bowden"}} for printers with both."""
+    out = {}
+    for g, names in groups.items():
+        p = pb.printers.find_preset(names[0]) if names else None
+        try:
+            if not p or not _mixed(_cells(p.config_value("printer_extruder_variant"))):
+                continue
+            ty = _cells(p.config_value("extruder_type"))
+            pem = [_int(x) for x in _cells(p.config_value("physical_extruder_map"))]
+        except Exception:
+            ty, pem = [], []
+        out[g] = dict(zip(pem, ty)) if len(pem) == len(ty) else {}
     return out
 
 

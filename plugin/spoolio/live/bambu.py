@@ -95,6 +95,12 @@ def live_apply(dev_id: str, name: str, doc: object, link: str = "") -> None:
             if not isinstance(unit, dict) or _int(unit.get("id")) < 0:
                 continue
             slots = state["units"].setdefault(_int(unit["id"]), {})
+            if unit.get("info"):
+                try:
+                    # The extruder this unit feeds; 14 means it isn't tied to one.
+                    state.setdefault("feeds", {})[_int(unit["id"])] = int(str(unit["info"]), 16) >> 8 & 15
+                except ValueError:
+                    pass
             for tray in unit.get("tray") or []:
                 if not isinstance(tray, dict) or _int(tray.get("id")) < 0:
                     continue

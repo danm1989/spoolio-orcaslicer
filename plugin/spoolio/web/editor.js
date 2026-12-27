@@ -1,6 +1,6 @@
 
   var D = null, spools = [], canEdit = false, seen = {}, cat = { q: null, items: [], busy: false }, ct;
-  var mode, step, S, M, src, q, pick, unlock, ams, cur, ask, used, mw, cu, busy, err, auto, raw0, og = "fil", onw = { sc: "*", k: "", v: "", q: "", t: "", o: false }, osv = "cal", tmsg, tseen = {}, mx = { k: "flow", p: "*" };
+  var mode, step, S, M, src, q, pick, unlock, ams, cur, ask, used, mw, cu, busy, err, auto, raw0, og = "fil", onw = { sc: "*", k: "", v: "", q: "", t: "", o: false }, osv = "cal", tmsg, tseen = {}, mx = { k: "flow", p: "*", e: "" };
   var RF = '<div class="spool-rfid"><span>RFID</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="5" cy="19" r="1.8" fill="currentColor" stroke="none"></circle><path d="M5,14 A5,5 0 0 1 10,19"></path><path d="M5,10.5 A8.5,8.5 0 0 1 13.5,19"></path><path d="M5,7 A12,12 0 0 1 17,19"></path></svg></div>';
   var nv = function (a, b) { return a == null || a === "" ? (b == null ? "" : b) : a; };
   var r1 = function (n) { return Math.round(n * 10) / 10; };
@@ -20,6 +20,11 @@
   var perSp = function () { return !!(D && D.tune && D.tune.per === "spool"); };
   var NZO = ["Standard", "High Flow", "TPU High Flow", "E3D High Flow", "Extra High Flow"];
   var NZL = NZO.slice().sort(function (a, b) { return b.length - a.length; });
+  var EXT = ["Direct Drive", "Bowden"];
+  var tpart = function (t) { var e = EXT.filter(function (x) { return t.indexOf(x) === 0; })[0] || ""; return [e, t.slice(e.length).trim()]; };
+  var tfit = function (a, b) { a = tpart(a); b = tpart(b); return (!a[0] || a[0] === b[0]) && (!a[1] || a[1] === b[1]); };
+  var tjoin = function (e, t) { return [e, t].filter(Boolean).join(" "); };
+  var mboth = function (p) { var b = (D && D.tune && D.tune.both) || []; return p === "*" ? b.length > 0 : b.indexOf(p) >= 0; };
   function steps() {
     var s = STEPS[mode].slice();
     if (ofs()) s.splice(s.map(function (x) { return x[0]; }).indexOf("tag") + 1, 0, ["os", "OrcaSlicer Settings", "⚙️"]);
@@ -75,10 +80,12 @@
     var isp = function (x) { return ps.some(function (p) { return p.toLowerCase() === x.toLowerCase(); }); };
     if (s === "*") return { p: "", po: "", s: "", t: "" };
     if (isp(s)) return { p: s.toLowerCase(), po: s, s: "", t: "" };
-    NZL.some(function (n) {
-      var i = s.length - n.length;
-      if (i < 0 || s.slice(i).toLowerCase() !== n.toLowerCase() || (i && !/[ @(\-]/.test(s.charAt(i - 1)))) return false;
-      t = n; s = s.slice(0, i).replace(/[ @(\-]+$/, ""); return true;
+    [NZL, EXT].forEach(function (ns) {
+      if (!isp(s)) ns.some(function (n) {
+        var i = s.length - n.length;
+        if (i < 0 || s.slice(i).toLowerCase() !== n.toLowerCase() || (i && !/[ @(\-]/.test(s.charAt(i - 1)))) return false;
+        t = tjoin(n, t); s = s.slice(0, i).replace(/[ @(\-]+$/, ""); return true;
+      });
     });
     if (!s) return { p: "", po: "", s: "", t: t };
     if (isp(s)) return { p: s.toLowerCase(), po: s, s: "", t: t };
@@ -86,7 +93,7 @@
     if (m) return { p: (m[1] || "").trim().toLowerCase(), po: (m[1] || "").trim(), s: String(parseFloat(m[2])), t: t };
     return { p: s.toLowerCase(), po: s, s: "", t: t };
   }
-  var orank = function (x) { return (x.s ? 4 : 0) + (x.p ? 2 : 0) + (x.t ? 1 : 0); };
+  var orank = function (x) { var t = tpart(x.t); return (x.s ? 8 : 0) + (x.p ? 4 : 0) + (t[0] ? 2 : 0) + (t[1] ? 1 : 0); };
   function osc(sc) {
     if (sc === "*") return [0, "All Printers"];
     var x = opar(sc), nz = [x.s ? x.s + "mm" : "", x.t].filter(Boolean).join(" ");
@@ -118,7 +125,7 @@
       Object.keys(o).forEach(function (sc) {
         if (o[sc][k] == null) return;
         var x = opar(sc);
-        if ((x.p && x.p !== pl) || (x.s && x.s !== sz) || (x.t && x.t !== t)) return;
+        if ((x.p && x.p !== pl) || (x.s && x.s !== sz) || (x.t && !tfit(x.t, t))) return;
         if (own && x.p === pl && x.s === sz && x.t === t) return;
         var r = orank(x) + mp[1];
         if (r >= br) { br = r; best = o[sc][k]; }
@@ -358,23 +365,30 @@
     var w = ow(), o = S[w], ps = (D && D.tune && D.tune.printers) || [];
     if (D && D.tune && D.tune.legacy) return '<div class="xh">Calibrated Values</div><div class="note">Your tuning values are still in Spoolio\'s old tuning fields. Move them into OrcaSlicer Settings to edit them here. <a href="#" data-tm="open">Move Values</a></div><div class="sep"></div>';
     if (mx.p !== "*" && ps.indexOf(mx.p) < 0) mx.p = "*";
+    if (!mboth(mx.p)) mx.e = "";
     var t = TKS().filter(function (x) { return x.k === mx.k; })[0] || TKS()[0];
     if (!t) return "";
     var cols = [""].concat(mcols(mx.p)), rows = [""].concat(mrows(mx.p));
     var seg = function (items, on, at) { return '<div class="seg">' + items.map(function (x) { return '<button data-' + at + '="' + esc(x[0]) + '" class="' + (on === x[0] ? "on" : "") + '">' + esc(x[1]) + '</button>'; }).join("") + '</div>'; };
     var cell = function (sz, c) {
+      c = tjoin(mx.e, c);
       var v = mget(o, mx.p, sz, c, t.key), ch = M && v !== mget(M[w], mx.p, sz, c, t.key);
       return '<div class="in' + (ch ? " chg" : "") + '"><input data-m="' + esc(sz + "|" + c) + '" value="' + esc(v) + '" placeholder="' + esc(mfb(w, mx.p, sz, c, t.key)) + '"></div>';
     };
+    var own = mx.e || !mboth(mx.p) ? [] : EXT.filter(function (e) {
+      return Object.keys(o || {}).some(function (sc) { var x = opar(sc); return tpart(x.t)[0] === e && o[sc][t.key] != null && (mx.p === "*" ? !x.p : !x.p || x.p === mx.p.toLowerCase()); });
+    });
     var by = rows.length > 1 && cols.length > 1 ? " by Nozzle Size and Type" : rows.length > 1 ? " by Nozzle Size" : cols.length > 1 ? " by Nozzle Type" : "";
     return seg(TKS().map(function (x) { return [x.k, x.l]; }), t.k, "mk") +
       (ps.length ? '<label class="fl">Printer</label>' + seg([["*", "All Printers"]].concat(ps.map(function (p) { return [p, p]; })), mx.p, "mp") : "") +
-      '<label class="fl">' + esc(t.l) + (t.u ? " (" + esc(t.u) + ")" : "") + by + '</label>' +
+      (mboth(mx.p) ? '<label class="fl">Extruder</label>' + seg([["", "All Extruders"]].concat(EXT.map(function (e) { return [e, e]; })), mx.e, "me") : "") +
+      '<label class="fl">' + esc(t.l) + (t.u ? " (" + esc(t.u) + ")" : "") + (mx.e ? " for " + mx.e : "") + by + '</label>' +
       '<div class="nz" style="grid-template-columns:minmax(90px,1fr) repeat(' + cols.length + ',minmax(0,1fr))"><div></div>' +
       cols.map(function (c, i) { return '<div class="hd' + (i ? "" : " a") + '">' + esc(c || (cols.length > 1 ? "All Nozzles" : "Value")) + '</div>'; }).join("") +
-      rows.map(function (sz, i) { return '<div class="rl"' + (i ? "" : ' style="font-weight:600"') + '>' + esc(sz ? sz + "mm" : rows.length > 1 ? (mx.p === "*" ? "All Printers" : mx.p) : "") + '</div>' + cols.map(function (c) { return cell(sz, c); }).join(""); }).join("") + '</div>' +
-      '<div class="note">Fill in only what differs. An empty box uses the grey value: its nozzle size row first, then its nozzle type column, then the top-left box. ' +
-      (mx.p === "*" ? "Pick a printer above for values that only apply to that printer." : "Values here only apply to " + esc(mx.p) + ".") + '</div>' +
+      rows.map(function (sz, i) { return '<div class="rl"' + (i ? "" : ' style="font-weight:600"') + '>' + esc(sz ? sz + "mm" : rows.length > 1 ? "All Sizes" : "") + '</div>' + cols.map(function (c) { return cell(sz, c); }).join(""); }).join("") + '</div>' +
+      '<div class="note"><span>' + (mx.e ? "Fill in only what differs. An empty box uses the grey value: its nozzle size row first, then All Extruders." : "Fill in only what differs. An empty box uses the grey value: its nozzle size row first, then its nozzle type column, then the top-left box.") + '</span> <span>' +
+      (mx.p === "*" ? "Pick a printer above for values that only apply to that printer." : "Values here only apply to " + esc(mx.p) + (mx.e ? "'s " + mx.e + " extruder" : "") + ".") + '</span>' +
+      (own.length ? ' <b>' + (own.length > 1 ? "Direct Drive and Bowden have their own values." : own[0] + " has its own values.") + '</b>' : "") + '</div>' +
       '<div class="tfo" style="margin-top:12px"><button class="sb" data-a="tune-orca">Load From OrcaSlicer</button><span>' + esc(tmsg || "Fills in the boxes for the nozzle selected in OrcaSlicer, unsaved changes included.") + '</span></div>' +
       "";
   }
@@ -705,7 +719,7 @@
   }
   pc.addEventListener("click", function (e) {
     if (e.target === pc) { if (!mode) { pc.hidden = true; return; } return close(); }
-    var t = e.target.closest("[data-a],[data-go],[data-src],[data-pick],[data-used],[data-xb],[data-use],[data-mk],[data-mp],[data-og],[data-fs]"); if (!t) return;
+    var t = e.target.closest("[data-a],[data-go],[data-src],[data-pick],[data-used],[data-xb],[data-use],[data-mk],[data-mp],[data-me],[data-og],[data-fs]"); if (!t) return;
     var d = t.dataset;
     if (d.go != null) { if (+d.go > 0 && !ok("fil")) return; step = +d.go; ask = ""; draw(); pc.querySelector(".body").scrollTop = 0; return; }
     if (d.src) { src = d.src; q = ""; draw(); return; }
@@ -717,6 +731,7 @@
     }
     if (d.xb) { S.extra[d.xb] = !S.extra[d.xb]; draw(); return; }
     if (d.mk) { mx.k = d.mk; draw(); return; }
+    if (d.me != null) { mx.e = d.me; draw(); return; }
     if (d.mp) { mx.p = d.mp; draw(); return; }
     if (d.og) { og = d.og; draw(); return; }
     if (d.fs) { fsP[d.fs] = d.v; fsDraw(); return; }
@@ -796,8 +811,9 @@
       else {
         var o = S[ow()] = S[ow()] || {}, cols = mcols(mx.p), sz = m.size && mrows(mx.p).indexOf(m.size) >= 0 ? m.size : "";
         TKS().forEach(function (t) {
-          var v = m.vals[t.k], nzm = (m.nz || {})[t.k] || {}, hit = Object.keys(nzm).filter(function (n) { return cols.indexOf(n) >= 0; });
+          var v = m.vals[t.k], nzm = (m.nz || {})[t.k] || {}, hit = Object.keys(nzm).filter(function (n) { var x = tpart(n); return (!x[0] || mboth(mx.p)) && (!x[1] || cols.indexOf(x[1]) >= 0); });
           if (v == null) return;
+          if (m.both && mboth(mx.p)) Object.keys(o).forEach(function (sc) { var x = opar(sc); if (x.t && x.s === sz && x.p === (mx.p === "*" ? "" : mx.p.toLowerCase())) mset(o, mx.p, sz, x.t, t.key, ""); });
           if (hit.length) hit.forEach(function (n) { mset(o, mx.p, sz, n, t.key, String(nzm[n])); });
           else mset(o, mx.p, sz, "", t.key, String(v));
         });
