@@ -1628,7 +1628,7 @@
 
     function stRatios(d) {
       const w = d.waste;
-      if (!w) return '<div class="st-card wi"><h3>Usage Ratios</h3><div class="st-empty">Supports and purge show up for prints Spoolio reads from the printer&#39;s job file.</div></div>';
+      if (!w) return '<div class="st-card wi"><h3>Usage Ratios</h3><div class="st-empty">Supports and purge show up for booked prints that were sliced with Spoolio running.</div></div>';
       const all = w.model + w.support + w.purge + w.cal;
       const pct = function (g) { return Math.round(g / all * 100) + '%'; };
       const parts = [["model", "Model", w.model, w.mcost], ["support", "Supports", w.support, w.scost], ["purge", "Purge and Prime Tower", w.purge, w.pcost], ["cal", "Calibration", w.cal, w.ccost]];
@@ -1642,8 +1642,8 @@
       }).join("") + '</div><div class="wi-leg">' + parts.filter(function (x) { return x[0] !== "cal" || x[2] > 0; }).map(function (x) {
         return '<div><span class="k" style="background:' + W_COLS[x[0]] + '"></span><span class="n">' + x[1] + '</span><span class="v">' + stW(x[2]) +
           ' &middot; ' + pct(x[2]) + (w.cost || w.mcost ? ' &middot; ' + stMoney(x[3]) : '') + '</span></div>';
-      }).join("") + '</div><div class="wi-note">An estimate from the print&#39;s .3mf job file on the printer. ' +
-        (w.prints < d.prints ? w.prints + ' of ' + d.prints + ' prints had a job file to read.' : 'Only prints made since the update are counted.') +
+      }).join("") + '</div><div class="wi-note">An estimate from each print&#39;s G-code. ' +
+        (w.prints < d.prints ? w.prints + ' of ' + d.prints + ' prints had G-code to read.' : 'Only prints made since the update are counted.') +
         '</div></div><div class="wi-top"><h4>MOST WASTEFUL PRINTS</h4>' + top + '</div></div></div>';
     }
 
@@ -1686,7 +1686,7 @@
         '<div class="st-tile"><span>Filament Cost</span><b>' + stMoney(d.cost) + '</b></div>' +
         '<div class="st-tile' + (d.low ? ' low' : '') + '"><span>Low Stock</span><b>' + d.low + '</b></div>' +
         '<div class="st-tile w"><span>Wasted Filament</span><b>' + (d.waste ? stW(d.waste.support + d.waste.purge) : '&ndash;') + '</b><small>' +
-        (d.waste ? (d.waste.cost ? stMoney(d.waste.cost) + ' &middot; ' : '') + Math.round((d.waste.support + d.waste.purge) / (d.waste.model + d.waste.support + d.waste.purge + d.waste.cal) * 100) + '% of all filament' : 'From job files on the printer') +
+        (d.waste ? (d.waste.cost ? stMoney(d.waste.cost) + ' &middot; ' : '') + Math.round((d.waste.support + d.waste.purge) / (d.waste.model + d.waste.support + d.waste.purge + d.waste.cal) * 100) + '% of all filament' : 'From the G-code of each print') +
         '</small></div></div>' +
         '<div class="st-grid"><div class="st-card"><h3>Used per Week</h3>' + stWeeks(d) + '</div>' +
         '<div class="st-card"><h3>Materials Used</h3>' + stDonut(d) + '</div>' +

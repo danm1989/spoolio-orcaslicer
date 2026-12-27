@@ -1044,6 +1044,10 @@
  "Enter the printer's serial number": "Introduce el número de serie de la impresora",
  "Enter the printer's check code": "Introduce el código de verificación de la impresora",
  "The printer didn't send its details": "La impresora no envió sus datos",
+ "Supports and purge show up for booked prints that were sliced with Spoolio running.": "Los soportes y la purga aparecen para impresiones reservadas que se laminaron con Spoolio en marcha.",
+ "An estimate from each print's G-code. Only prints made since the update are counted.": "Una estimación a partir del G-code de cada impresión. Solo cuentan las impresiones hechas desde la actualización.",
+ "An estimate from each print's G-code. {a} of {b} prints had G-code to read.": "Una estimación a partir del G-code de cada impresión. {a} de {b} impresiones tenían G-code para leer.",
+ "From the G-code of each print": "Del G-code de cada impresión",
  "All Sizes": "Todos los tamaños",
  "Extruder": "Extrusor",
  "All Extruders": "Todos los extrusores",
@@ -1055,7 +1059,5 @@
  "Direct Drive has its own values.": "Direct Drive tiene sus propios valores.",
  "Bowden has its own values.": "Bowden tiene sus propios valores.",
  "Direct Drive and Bowden have their own values.": "Direct Drive y Bowden tienen sus propios valores.",
- "Values here only apply to {printer}.": "Los valores de aquí solo se aplican a {printer}.",
- "From job files on the printer": "De los archivos de trabajo en la impresora",
- "An estimate from the print's .3mf job file on the printer. Only prints made since the update are counted.": "Una estimación a partir del archivo de trabajo .3mf en la impresora. Solo cuentan las impresiones hechas desde la actualización."
+ "Values here only apply to {printer}.": "Los valores de aquí solo se aplican a {printer}."
 }

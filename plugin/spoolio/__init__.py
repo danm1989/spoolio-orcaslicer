@@ -25,7 +25,7 @@ if _SLICING:
                     return orca.ExecutionResult.success()
                 enabled, margin = plate_settings()
                 slots = plate_slots(ctx, parse_usage(read_tail(ctx.gcode_path)))
-                usage_plan(slots)
+                usage_plan(slots, str(ctx.gcode_path or ""))
                 _bg(_fs_poke)
                 _bg(run_heads, slots, str(ctx.config_value("printer_settings_id") or ""))
                 if enabled:

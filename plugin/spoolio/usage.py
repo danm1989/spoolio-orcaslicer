@@ -5,6 +5,7 @@
 import re
 import threading
 import time
+from pathlib import Path
 
 from .core import (
     COLOUR_TOLERANCE,
@@ -65,14 +66,31 @@ def usage_state() -> dict:
             "prints": data["prints"] if enabled else []}
 
 
-def usage_plan(slots: list[dict]) -> None:
+def usage_plan(slots: list[dict], gcode: str = "") -> None:
     """Store the latest slice plan for booking the print that follows."""
     if source() != "spoolman":
         return
     used = [{key: slot[key] for key in ("n", "grams", "preset", "colour", "material")}
             for slot in slots if slot["grams"] > 0]
-    _usage["plan"] = {"slots": used, "time": time.time()} if used else None
+    _usage["plan"] = plan = {"slots": used, "time": time.time()} if used else None
+    if plan and gcode:
+        # Read now, as OrcaSlicer may replace the file; parsed off the slicing thread.
+        try:
+            data = Path(gcode).read_bytes()
+        except OSError as exc:
+            log.info("Could not read the sliced G-code for waste: %s", exc)
+        else:
+            _bg(_plan_waste, plan, data)
     _local_sync()
+
+
+def _plan_waste(plan: dict, data: bytes) -> None:
+    """Support and purge share of each sliced filament, for printers whose job file can't be read back."""
+    waste = parse_waste(data.splitlines())
+    for slot in plan["slots"]:
+        if slot["n"] in waste:
+            slot["ws"], slot["wp"] = waste[slot["n"]]
+    log.info("Waste from the slice: %s", {n: waste[n] for n in sorted(waste)})
 
 
 def match_spool(tray: dict | None, spools: list[dict]) -> dict | None:
@@ -560,7 +578,7 @@ def usage_action(data: dict) -> dict:
 
 
 # Imported last, as these modules import this one too.
-from .jobfile import _job_fetch, _store, _try_fetch
+from .jobfile import _job_fetch, _store, _try_fetch, parse_waste
 from .live.bambu import _where, tray_key
 from .live.common import LIVE_STATES, _live, _live_lock
 from .live.creality import cfs_name

@@ -1048,6 +1048,10 @@
  "Enter the printer's serial number": "Enter the printer's serial number",
  "Enter the printer's check code": "Enter the printer's check code",
  "The printer didn't send its details": "The printer didn't send its details",
+ "Supports and purge show up for booked prints that were sliced with Spoolio running.": "Supports and purge show up for booked prints that were sliced with Spoolio running.",
+ "An estimate from each print's G-code. Only prints made since the update are counted.": "An estimate from each print's G-code. Only prints made since the update are counted.",
+ "An estimate from each print's G-code. {a} of {b} prints had G-code to read.": "An estimate from each print's G-code. {a} of {b} prints had G-code to read.",
+ "From the G-code of each print": "From the G-code of each print",
  "All Sizes": "All Sizes",
  "Extruder": "Extruder",
  "All Extruders": "All Extruders",
@@ -1059,7 +1063,5 @@
  "Direct Drive has its own values.": "Direct Drive has its own values.",
  "Bowden has its own values.": "Bowden has its own values.",
  "Direct Drive and Bowden have their own values.": "Direct Drive and Bowden have their own values.",
- "Values here only apply to {printer}.": "Values here only apply to {printer}.",
- "From job files on the printer": "From job files on the printer",
- "An estimate from the print's .3mf job file on the printer. Only prints made since the update are counted.": "An estimate from the print's .3mf job file on the printer. Only prints made since the update are counted."
+ "Values here only apply to {printer}.": "Values here only apply to {printer}."
 }
