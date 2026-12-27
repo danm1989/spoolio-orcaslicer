@@ -1059,5 +1059,9 @@
  "Direct Drive has its own values.": "Direct Drive hat eigene Werte.",
  "Bowden has its own values.": "Bowden hat eigene Werte.",
  "Direct Drive and Bowden have their own values.": "Direct Drive und Bowden haben eigene Werte.",
- "Values here only apply to {printer}.": "Werte hier gelten nur für {printer}."
+ "Values here only apply to {printer}.": "Werte hier gelten nur für {printer}.",
+ "Two slots fed this filament, so check the spool": "Zwei Slots haben dieses Filament gefördert, prüfe also die Spule",
+ "Spoolman didn't confirm this booking yet. Try again in a minute.": "Spoolman hat diese Buchung noch nicht bestätigt. Versuche es in einer Minute erneut.",
+ "Couldn't save the booking list, so nothing was sent to Spoolman": "Die Buchungsliste konnte nicht gespeichert werden, deshalb wurde nichts an Spoolman gesendet",
+ "Grams come from your last slice, so check them before booking.": "Die Gramm stammen aus deinem letzten Slicen. Prüfe sie vor dem Buchen."
 }

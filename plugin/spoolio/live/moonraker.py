@@ -11,7 +11,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from ..core import MR_ERRORS, TIMEOUT, AuthError, _hex6, _int, _num, _try, log, split_list
+from ..core import MR_ERRORS, TIMEOUT, AuthError, _fnum, _hex6, _int, _num, _try, log, split_list
 
 MR_SLOW = 30.0
 MR_OBJECTS = "print_stats&virtual_sdcard&toolhead&mmu&print_task_config"
@@ -49,9 +49,8 @@ def mr_gcode(link: dict, script: str) -> None:
 
 def _mr_colour(value: object) -> str:
     if isinstance(value, (list, tuple)) and len(value) >= 3:
-        try:
-            nums = [float(v) for v in value[:3]]
-        except (TypeError, ValueError):
+        nums = [_fnum(v) for v in value[:3]]
+        if None in nums:
             return ""
         k = 255 if max(nums) <= 1 else 1
         return "".join(f"{max(0, min(255, round(n * k))):02X}" for n in nums)

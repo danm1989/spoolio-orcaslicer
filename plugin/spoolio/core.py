@@ -4,6 +4,7 @@
 
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -170,9 +171,19 @@ def _write(path: Path, text: str, private: bool = False) -> None:
                 time.sleep(0.1)
 
 
+def _read_text(path: Path) -> str:
+    # Windows refuses to open a file for a moment while something else holds it.
+    for _ in range(4):
+        try:
+            return path.read_text(encoding="utf-8")
+        except PermissionError:
+            time.sleep(0.1)
+    return path.read_text(encoding="utf-8")
+
+
 def _read(path: Path):
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(_read_text(path))
     except ValueError:
         bad = path.with_name(path.name + ".bad")
         log.warning("%s is unreadable, moved to %s", path, bad.name)
@@ -198,20 +209,25 @@ def _read_c(path: Path):
 
 
 def _load(path: Path, default, rd=_read):
+    """The file's contents, or default. A fresh read is one that may be saved back, so it raises instead."""
     try:
         return rd(path)
     except FileNotFoundError:
         return default
-    except (OSError, ValueError):
+    except (OSError, ValueError) as exc:
+        if rd is _read and isinstance(exc, OSError):
+            raise
         log.exception("Could not read %s", path)
         return default
 
 
-def _save(path: Path, data, private: bool = False) -> None:
+def _save(path: Path, data, private: bool = False) -> bool:
     try:
         _write(path, json.dumps(data), private)
     except OSError:
         log.exception("Could not write %s", path)
+        return False
+    return True
 
 
 def cfg(fresh: bool = False) -> dict:
@@ -230,7 +246,13 @@ def cfg(fresh: bool = False) -> dict:
     for path in (SETTINGS_FILE, OLD_SETTINGS):
         try:
             out = {**defaults, **(_read if fresh else _read_c)(path)}
-        except (OSError, ValueError):
+        except FileNotFoundError:
+            continue
+        except OSError:
+            if fresh:
+                raise
+            continue
+        except ValueError:
             continue
         # No trailing slash, so cache lookups match.
         out["spoolman_url"] = clean_url(out["spoolman_url"]) if isinstance(out["spoolman_url"], str) else ""
@@ -429,7 +451,11 @@ def save_settings(settings: dict) -> bool:
 
 def cfg_edit(fn) -> bool:
     with _cfg_lock:
-        s = cfg(True)
+        try:
+            s = cfg(True)
+        except OSError:
+            log.exception("Settings not saved, as they couldn't be read")
+            return False
         fn(s)
         return save_settings(s)
 
@@ -486,7 +512,7 @@ def _try(get, link: dict, path: str) -> dict:
 
 
 def _num(value: object) -> float | None:
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
 
 
 AUDIT_TEXT = ("OrcaSlicer asked whether Spoolio may use this address. Click Allow in its prompt and try again. "

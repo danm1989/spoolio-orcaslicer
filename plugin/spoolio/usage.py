@@ -5,6 +5,7 @@
 import re
 import threading
 import time
+import urllib.error
 from pathlib import Path
 
 from .core import (
@@ -29,7 +30,14 @@ from .core import (
 USAGE_FILE = DATA_DIR / "usage.json"
 USAGE_MODES = ("ask", "auto", "off")
 USAGE_PRINTS = 5
+PLAN_SECS = 2 * 86400
+# A send with no answer may still be applied late, so it isn't repeated sooner than this.
+RESEND_WAIT = 60
+UNCONFIRMED = "Spoolman didn't confirm this booking yet. Try again in a minute."
+UNSAVED = "Couldn't save the booking list, so nothing was sent to Spoolman"
 _usage: dict = {"plan": None}
+# Messages for rows that couldn't be written to disk, so the page can still show them.
+_unsaved: dict = {}
 _usage_lock = threading.RLock()
 
 
@@ -55,13 +63,17 @@ def usage_load(rd=_read) -> dict:
             for key, kind in (("prints", list), ("active", dict), ("last", dict), ("done", list))}
 
 
-def usage_save(data: dict) -> None:
-    _save(USAGE_FILE, data)
+def usage_save(data: dict) -> bool:
+    return _save(USAGE_FILE, data)
 
 
 def usage_state() -> dict:
     enabled = source() == "spoolman"
     data = usage_load(_read_c)
+    for e in data["prints"]:
+        for r in e.get("rows") or []:
+            if (e.get("id"), r.get("slot")) in _unsaved:
+                r["error"] = _unsaved[e["id"], r["slot"]]
     return {"enabled": enabled, "mode": usage_mode(), "stats": cfg().get("stats_when_off") is True,
             "prints": data["prints"] if enabled else []}
 
@@ -72,7 +84,7 @@ def usage_plan(slots: list[dict], gcode: str = "") -> None:
         return
     used = [{key: slot[key] for key in ("n", "grams", "preset", "colour", "material")}
             for slot in slots if slot["grams"] > 0]
-    _usage["plan"] = plan = {"slots": used, "time": time.time()} if used else None
+    _usage["plan"] = plan = {"slots": used, "time": time.time(), "job": None} if used else None
     if plan and gcode:
         # Read now, as OrcaSlicer may replace the file; parsed off the slicing thread.
         try:
@@ -91,6 +103,21 @@ def _plan_waste(plan: dict, data: bytes) -> None:
         if slot["n"] in waste:
             slot["ws"], slot["wp"] = waste[slot["n"]]
     log.info("Waste from the slice: %s", {n: waste[n] for n in sorted(waste)})
+
+
+def _plan_for(ident: dict) -> list[dict] | None:
+    """The sliced grams for this job: a fresh slice no job has used, or one this same file used."""
+    plan, key = _usage["plan"], (ident["name"], ident["file"])
+    if not plan or plan["job"] != key and (plan["job"] or time.time() - plan["time"] > PLAN_SECS):
+        return None
+    return plan["slots"]
+
+
+def _plan_used(items: list[dict], ident: dict) -> None:
+    """Keep the slice for the job whose grams came from it."""
+    plan = _usage["plan"]
+    if plan and plan["slots"] == items:
+        plan["job"] = (ident["name"], ident["file"])
 
 
 def match_spool(tray: dict | None, spools: list[dict]) -> dict | None:
@@ -179,6 +206,17 @@ def run_tray(run: dict, item: dict, count: int) -> dict | None:
     return None
 
 
+def _shared(run: dict, item: dict, items: list) -> bool:
+    """True when two slots that fed the print both fit this filament, as after an AMS refill swap."""
+    trays = run.get("trays") or []
+    if any("cfs" in tr or "tools" in tr for tr in trays):
+        return False
+    slots = [tr for tr in trays if not tr.get("spare")]
+    others = {slots[i["n"] - 1].get("key") for i in items if i is not item and 0 < i["n"] <= len(slots)}
+    used = set(run.get("used") or []) - others
+    return sum(1 for tr in trays if tr.get("key") in used and _fits(item, tr)) > 1
+
+
 JOB_KEYS = ("task_id", "subtask_id", "gcode_start_time")
 USAGE_DONE = 40
 
@@ -212,10 +250,10 @@ def usage_track(dev_id: str, state: dict, has_state: bool) -> list[tuple]:
         return []
     events: list[tuple] = []
     if not state.get("loaded"):
-        state["loaded"] = True
-        state["fresh"] = True
         with _usage_lock:
             store = usage_load()
+        state["loaded"] = True
+        state["fresh"] = True
         state["run"] = store["active"].get(dev_id)
         state["last"] = store["last"].get(dev_id)
         if state["run"] and not state["run"].get("file"):
@@ -237,7 +275,7 @@ def usage_track(dev_id: str, state: dict, has_state: bool) -> list[tuple]:
             state["idle_seen"] = True
         elif gcode in ("PREPARE", "RUNNING") and (state.get("idle_seen") or pct <= 2 or fresh):
             new = state.get("idle_seen") or pct <= 2
-            plan = _usage["plan"]["slots"] if new and _usage["plan"] else None
+            plan = _plan_for(ident) if new else None
             state["run"] = {"id": f"{dev_id}-{int(time.time())}", "plan": plan, "file": None, "job": ident,
                             "name": str(job.get("subtask_name") or job.get("gcode_file") or "Print")[:80],
                             "trays": _loaded(state), "pct": 0 if new else pct, "go": not new, "late": not new,
@@ -337,11 +375,14 @@ def usage_finish(run: dict, dev_id: str = "") -> None:
     if not items:
         log.info("A print ended but its filament use is unknown")
         return
+    if src == "slice" and run.get("job"):
+        _plan_used(items, run["job"])
     url = cfg()["spoolman_url"]
     spools = (plate_spools(url) if url else None) or []
     by_id = {sp.get("id"): sp for sp in spools}
     share = run["pct"] / 100 if run["result"] == "cancelled" else 1.0
     rows = []
+    shared = False
     for item in items:
         tray = run_tray(run, item, len(items))
         spool = match_spool(tray, spools)
@@ -355,16 +396,26 @@ def usage_finish(run: dict, dev_id: str = "") -> None:
         where = tray["at"] if ff else f"CFS {cfs_name(tray['cfs'])}" if how == "cfs" else tray.get("at", "") if how == "pin" else \
             (f"T{item['n'] - 1}" if tray.get("head") else f"Gate {tray['key']}") if how != "rfid" else \
             (f"T{item['n'] - 1}" if run.get("net") else "")
-        rows.append({"slot": item["n"], "grams": grams, "preset": item["preset"], "material": item["material"],
-                     "colour": item["colour"], "spool": spool["id"] if spool else None,
-                     "how": how if spool else "", "label": _spool_label(by_id[spool["id"]]) if spool else "",
-                     "state": "open", "error": "", "where": where, **{k: item[k] for k in ("ws", "wp") if k in item}})
+        row = {"slot": item["n"], "grams": grams, "preset": item["preset"], "material": item["material"],
+               "colour": item["colour"], "spool": spool["id"] if spool else None,
+               "how": how if spool else "", "label": _spool_label(by_id[spool["id"]]) if spool else "",
+               "state": "open", "error": "", "where": where, **{k: item[k] for k in ("ws", "wp") if k in item}}
+        if tray and not spool:
+            row["seen"] = {"how": how, **{k: tray[k] for k in ("tools", "cfs", "ff", "spool_id", "tag_uid", "tray_uuid")
+                                          if k in tray}}
+        if _shared(run, item, items):
+            shared = True
+            row["error"] = "Two slots fed this filament, so check the spool"
+        rows.append(row)
     late = bool(run.get("late")) or run["result"] == "unknown"
+    # Only grams read back from the printer's own job file are booked without asking.
+    auto = usage_mode() == "auto" and run["result"] == "finished" and src == "file" \
+        and not (late or shared or run.get("net"))
     with _live_lock:
         books = bool((_live["printers"].get(dev_id) or {}).get("books"))
     entry = {"id": run["id"], "printer": run["printer"], "name": run["name"], "result": run["result"],
              "pct": run["pct"], "time": time.time(), "rows": rows, "late": late, "src": src, "state": "pending",
-             "tracked": books and bool(run.get("net")),
+             "tracked": books and bool(run.get("net")), "auto": auto,
              "cal": is_cal(run["name"]) or any(i.get("cal") for i in items)}
     nb = stats_only()
     with _usage_lock:
@@ -375,7 +426,7 @@ def usage_finish(run: dict, dev_id: str = "") -> None:
         if nb:
             usage_save(data)
             if rows:
-                hist_note(dict(entry, nb=True), by_id)
+                _note_history(dict(entry, nb=True), by_id)
                 log.info("A print ended (%s, %d%%): recorded in Stats only", run["result"], run["pct"])
             return
         if rows:
@@ -385,14 +436,14 @@ def usage_finish(run: dict, dev_id: str = "") -> None:
             for e in prints[USAGE_PRINTS:]:
                 if e.get("state") == "pending" and e.get("rows") and \
                         not any(r.get("state") == "booked" for r in e["rows"]):
-                    hist_note(dict(e, nb=True), by_id)
+                    _note_history(dict(e, nb=True), by_id)
         usage_save(data)
     if not rows:
         log.info("A print ended (%s, %d%%): no filament used, nothing to book", run["result"], run["pct"])
         return
     log.info("A print ended (%s, %d%%, grams from the %s): %d slots to book", run["result"], run["pct"],
              "job file" if src == "file" else "last slice", len(rows))
-    if usage_mode() == "auto" and run["result"] == "finished" and not late and not run.get("net"):
+    if auto:
         usage_book(entry["id"], None)
 
 
@@ -442,6 +493,113 @@ def _claim(entry_id: str, ok) -> dict | None:
         return entry
 
 
+def _note_history(entry: dict, by_id: dict) -> None:
+    try:
+        hist_note(entry, by_id)
+    except OSError as exc:
+        log.warning("Stats could not be updated: %s", exc)
+
+
+def _catch_up_history() -> None:
+    """Bring Stats in line with bookings and undos it missed because its file couldn't be read."""
+    def grams(rows):
+        return sorted((str(r.get("spool")), r.get("grams")) for r in rows)
+
+    with _usage_lock:
+        try:
+            known = {e.get("id"): e for e in hist_load()}
+        except OSError:
+            return
+        for entry in usage_load()["prints"]:
+            old = known.get(entry.get("id")) or {}
+            booked = [r for r in entry.get("rows") or [] if r.get("state") == "booked"]
+            if not old.get("nb") and grams(booked) != grams(old.get("rows") or []):
+                _note_history(entry, {})
+
+
+def _edit(entry_id: str, change) -> bool:
+    """Change one listed print on disk. False when it couldn't be saved."""
+    with _usage_lock:
+        data = usage_load()
+        entry = next((e for e in data["prints"] if e.get("id") == entry_id), None)
+        if not entry:
+            return False
+        change(entry)
+        return usage_save(data)
+
+
+def _note_row(entry_id: str, slot: int, patch: dict) -> bool:
+    def put(e):
+        next(r for r in e["rows"] if r["slot"] == slot).update(patch)
+        # An unsent row keeps the print on the list to book, even if OrcaSlicer closes now.
+        if patch.get("state") == "error":
+            e["state"] = "pending"
+
+    saved = _edit(entry_id, put)
+    if saved:
+        _unsaved.pop((entry_id, slot), None)
+    return saved
+
+
+def _shift(spool: int, grams: float) -> None:
+    """Keep the weights noted for unanswered sends right after Spoolio itself changes a spool."""
+    with _usage_lock:
+        data = usage_load()
+        hit = False
+        for r in (r for e in data["prints"] for r in e.get("rows") or []):
+            if r.get("state") == "error" and (r.get("try") or {}).get("before") is not None and r["try"]["spool"] == spool:
+                r["try"]["before"] = round(r["try"]["before"] + grams, 1)
+                hit = True
+            if r.get("state") == "booked" and r.get("back") is not None and r.get("spool") == spool:
+                r["back"] = round(r["back"] + grams, 1)
+                hit = True
+        if hit:
+            usage_save(data)
+
+
+def _landed(sent: dict) -> bool:
+    """True when a send that got no answer did reach Spoolman."""
+    if sent.get("before") is None:
+        return False
+    try:
+        used = spool_used(sent["spool"])
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            sent.pop("before")
+            return False
+        raise
+    return used >= sent["before"] + sent["grams"] - 0.05
+
+
+def _too_soon(sent: dict) -> bool:
+    return sent.get("before") is not None and time.time() - sent.get("time", 0) < RESEND_WAIT
+
+
+def _grams(pick: dict, row: dict) -> float:
+    if "grams" not in pick:
+        return row["grams"]
+    try:
+        return round(float(pick["grams"]), 1)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _choose(entry_id: str, row: dict, pick: dict, by_id: dict) -> None:
+    """Keep what the user picked on the row, so that a resend sends it too."""
+    patch = {}
+    if "spool" in pick:
+        spool = _int(pick["spool"]) if pick["spool"] not in (None, "") else None
+        if spool != row["spool"]:
+            label = _spool_label(by_id[spool]) if spool in by_id else f"spool {spool}" if spool is not None else ""
+            patch = {"spool": spool, "seen": None, "how": "", "label": label}
+    grams = _grams(pick, row)
+    if 0 < grams <= 5000 and grams != row["grams"]:
+        patch["grams"] = grams
+    if patch:
+        row.update(patch)
+        _note_row(entry_id, row["slot"], patch)
+
+
 def _settle(entry_id: str, done: dict, by_id: dict, final) -> None:
     with _usage_lock:
         _booking.discard(entry_id)
@@ -451,51 +609,90 @@ def _settle(entry_id: str, done: dict, by_id: dict, final) -> None:
             log.warning("A print left the booking list while Spoolman was being updated")
             return
         for row in entry["rows"]:
-            row.update(done.get(row["slot"], {}))
+            patch = done.get(row["slot"], {})
+            now, sent = row.get("try") or {}, patch.get("try") or {}
+            if now.get("time") and now["time"] == sent.get("time"):
+                # The copy on disk allows for what Spoolio booked to the same spool since.
+                patch = {k: v for k, v in patch.items() if k != "try"}
+            row.update(patch)
         final(entry)
         usage_save(data)
-        hist_note(entry, by_id)
+        _note_history(entry, by_id)
+
+
+def _booked(spool: int, grams: float, row: dict, by_id: dict) -> dict:
+    label = _spool_label(by_id[spool]) if spool in by_id else row.get("label") or f"spool {spool}"
+    log.info("Booked %.1f g to Spoolman spool %s", grams, spool)
+    return {"state": "booked", "error": "", "spool": spool, "grams": grams, "label": label, "try": None}
 
 
 def usage_book(entry_id: str, chosen: list | None, retry: bool = False) -> None:
     """Book the open rows to their spools; chosen holds manual picks. retry resends only failed rows."""
     url = cfg()["spoolman_url"]
     by_id = {sp.get("id"): sp for sp in (plate_spools(url) if url else None) or []}
-    entry = _claim(entry_id, lambda e: True)
+    entry = _claim(entry_id, lambda e: e.get("state") != "booked")
     if entry is None:
         return
-    if retry:
-        chosen = [{**r["try"], "slot": r["slot"]} for r in entry["rows"] if r["state"] == "error" and r.get("try")]
-    wanted = {}
-    for item in chosen if isinstance(chosen, list) else []:
-        if isinstance(item, dict):
-            wanted[_int(item.get("slot"))] = item
     done = {}
     try:
+        if retry:
+            chosen = [{"slot": r["slot"]} for r in entry["rows"] if r["state"] == "error" and r.get("try")]
+        wanted = {}
+        for item in chosen if isinstance(chosen, list) else []:
+            if isinstance(item, dict):
+                wanted[_int(item.get("slot"))] = item
         for row in entry["rows"]:
-            if row["state"] == "booked" or (retry or row["state"] == "skipped") and row["slot"] not in wanted:
+            slot, sent = row["slot"], row.get("try") or {}
+            if row["state"] == "booked" or (retry or row["state"] == "skipped") and slot not in wanted:
                 continue
-            pick = wanted.get(row["slot"], {})
-            spool = _int(pick.get("spool")) if pick.get("spool") not in (None, "") else row["spool"]
+            pick = wanted.get(slot, {})
+            _choose(entry_id, row, pick, by_id)
             try:
-                grams = float(pick["grams"]) if "grams" in pick else row["grams"]
-            except (TypeError, ValueError):
-                grams = 0.0
+                if _landed(sent):
+                    done[slot] = _booked(sent["spool"], sent["grams"], row, by_id)
+                    _note_row(entry_id, slot, done[slot])
+                    continue
+            except Exception as exc:
+                done[slot] = {"state": "error", "error": _spoolman_error(exc), "try": sent}
+                continue
+            if _too_soon(sent):
+                done[slot] = {"state": "error", "error": UNCONFIRMED, "try": sent}
+                continue
+            grams = _grams(pick, row)
             if grams == 0 and "grams" in pick:
-                done[row["slot"]] = {"state": "skipped", "error": "", "try": None}
+                done[slot] = {"state": "skipped", "error": "", "try": None}
                 continue
+            spool = row["spool"]
+            if spool is None and row.get("seen"):
+                found = match_spool(row["seen"], list(by_id.values()))
+                if found:
+                    spool = found["id"]
+                    row["how"], row["label"] = row["seen"]["how"], _spool_label(found)
+                    _note_row(entry_id, slot, {"spool": spool, "how": row["how"], "label": row["label"]})
             if spool in (None, -1) or not 0 < grams <= 5000:
+                # The user took the spool off a row whose send never landed.
+                if "spool" in pick and spool is None and sent:
+                    done[slot] = {"state": "open", "error": "", "try": None}
                 continue
+            attempt = {"spool": spool, "grams": grams}
             try:
+                attempt["before"] = spool_used(spool)
+                attempt["time"] = time.time()
+                # Written down first, so a crash during the send is checked next time, not repeated.
+                if not _note_row(entry_id, slot, {"state": "error", "error": UNCONFIRMED, "spool": spool, "try": attempt}):
+                    _unsaved[entry_id, slot] = UNSAVED
+                    done[slot] = {"state": "error", "error": UNSAVED, "try": None}
+                    continue
                 spoolman_use(spool, grams)
             except Exception as exc:
-                done[row["slot"]] = {"state": "error", "error": _spoolman_error(exc),
-                                     "try": {"spool": spool, "grams": round(grams, 1)}}
+                if not _unanswered(exc):
+                    attempt.pop("before", None)
+                done[slot] = {"state": "error", "error": _spoolman_error(exc), "try": attempt}
+                _note_row(entry_id, slot, done[slot])
                 continue
-            label = _spool_label(by_id[spool]) if spool in by_id else row.get("label") or f"spool {spool}"
-            done[row["slot"]] = {"state": "booked", "error": "", "spool": spool, "grams": round(grams, 1), "label": label,
-                                 "try": None}
-            log.info("Booked %.1f g to Spoolman spool %s", grams, spool)
+            done[slot] = _booked(spool, grams, row, by_id)
+            _note_row(entry_id, slot, done[slot])
+            _shift(spool, grams)
     finally:
         _settle(entry_id, done, by_id, lambda e: e.update(state=_book_state(e["rows"])))
 
@@ -508,18 +705,29 @@ def _book_state(rows: list) -> str:
 
 def usage_skip(entry_id: str, back: bool = False) -> None:
     """Skip a print without booking it, or reopen a skipped one."""
-    with _usage_lock:
-        data = usage_load()
-        e = next((e for e in data["prints"] if e.get("id") == entry_id), None)
-        if e is None or entry_id in _booking or e.get("state") != ("skipped" if back else "pending"):
-            return
-        for r in e["rows"]:
+    entry = _claim(entry_id, lambda e: e.get("state") == ("skipped" if back else "pending"))
+    if entry is None:
+        return
+    done = {}
+    try:
+        for r in entry["rows"]:
             if back and r["state"] == "skipped":
-                r["state"] = "open"
+                done[r["slot"]] = {"state": "open"}
             elif not back and r["state"] != "booked":
-                r.update({"state": "skipped", "error": "", "try": None})
-        e["state"] = "pending" if back else _book_state(e["rows"])
-        usage_save(data)
+                sent = r.get("try") or {}
+                try:
+                    landed = _landed(sent)
+                except Exception as exc:
+                    done[r["slot"]] = {"error": _spoolman_error(exc)}
+                    continue
+                if not landed and _too_soon(sent):
+                    done[r["slot"]] = {"error": UNCONFIRMED}
+                    continue
+                done[r["slot"]] = _booked(sent["spool"], sent["grams"], r, {}) if landed else \
+                    {"state": "skipped", "error": "", "try": None}
+    finally:
+        _settle(entry_id, done, {}, lambda e: e.update(state="pending" if back else _book_state(e["rows"]),
+                                                       auto=False))
     log.info("%s a print's booking", "Reopened" if back else "Skipped")
 
 
@@ -527,12 +735,15 @@ def usage_retry() -> dict:
     """Resends bookings that Spoolman refused or couldn't take."""
     def key():
         return {(e["id"], r["slot"]) for e in usage_load()["prints"] if e.get("state") == "pending"
-                for r in e.get("rows") or [] if r.get("state") == "error" and r.get("try")}
+                for r in e.get("rows") or [] if r.get("state") == "error" and r.get("try")
+                or e.get("auto") and r.get("state") == "open" and (r.get("spool") is not None or r.get("seen"))}
 
+    _catch_up_history()
     with _usage_lock:
         was = key()
+        auto = {e["id"] for e in usage_load()["prints"] if e.get("auto")}
     for i in {k[0] for k in was}:
-        usage_book(i, None, retry=True)
+        usage_book(i, None, retry=i not in auto)
     with _usage_lock:
         left = len(was & key())
     if was:
@@ -550,16 +761,29 @@ def usage_undo(entry_id: str) -> None:
         for row in entry["rows"]:
             if row["state"] != "booked":
                 continue
+            slot, spool, grams, target = row["slot"], row["spool"], row["grams"], row.get("back")
             try:
-                spoolman_unuse(row["spool"], row["grams"])
+                used = spool_used(spool)
+                # An earlier undo that got no answer may already have reached Spoolman.
+                if target is None or used >= target + grams - 0.05:
+                    target = round(max(0.0, used - grams), 1)
+                    if not _note_row(entry_id, slot, {"back": target}):
+                        _unsaved[entry_id, slot] = UNSAVED
+                        done[slot] = {"error": UNSAVED, "back": None}
+                        continue
+                    spool_set_used(spool, target)
+                    _shift(spool, -grams)
             except Exception as exc:
-                done[row["slot"]] = {"error": _spoolman_error(exc)}
+                done[slot] = {"error": _spoolman_error(exc)}
+                if not _unanswered(exc):
+                    done[slot]["back"] = None
                 continue
-            done[row["slot"]] = {"state": "undone", "error": ""}
-            log.info("Added %.1f g back to Spoolman spool %s", row["grams"], row["spool"])
+            done[slot] = {"state": "undone", "error": "", "back": None}
+            _note_row(entry_id, slot, done[slot])
+            log.info("Added %.1f g back to Spoolman spool %s", grams, spool)
     finally:
-        _settle(entry_id, done, {}, lambda e: None if any(r["state"] == "booked" for r in e["rows"])
-                else e.update(state="undone"))
+        _settle(entry_id, done, {}, lambda e: e.update(auto=False, **(
+            {} if any(r["state"] == "booked" for r in e["rows"]) else {"state": "undone"})))
 
 
 def usage_action(data: dict) -> dict:
@@ -586,6 +810,14 @@ from .live.links import _local_sync
 from .live.moonraker import _mr_loaded
 from .plate import _same_mat, colour_diff, plate_spools
 from .printers import printer_by_id
-from .spoolman import _spoolman_error, _tag_ids, spool_tags, spoolman_unuse, spoolman_use
-from .stats import hist_note
+from .spoolman import (
+    _spoolman_error,
+    _tag_ids,
+    _unanswered,
+    spool_set_used,
+    spool_tags,
+    spool_used,
+    spoolman_use,
+)
+from .stats import hist_load, hist_note
 from .tuning import _tag_index

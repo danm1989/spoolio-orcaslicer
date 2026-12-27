@@ -4,6 +4,7 @@
 
 import json
 import re
+import socket
 import time
 import urllib.error
 import urllib.parse
@@ -48,8 +49,20 @@ def get_spools(spoolman_url: str) -> dict:
         _report("Spool list", error)
         return {"ok": False, "error": error}
     _report("Spool list", None)
+    data = _readable(data)
     _spool_cache.update(url=spoolman_url, time=time.monotonic(), spools=data)
     return {"ok": True, "spools": data}
+
+
+def _readable(spools: list[dict]) -> list[dict]:
+    """Drops spools with no id or filament, as one of those would stop presets and Stats for all."""
+    out = [sp for sp in spools if type(sp.get("id")) is int and isinstance(sp.get("filament"), dict)]
+    for sp in out:
+        if not isinstance(sp["filament"].get("vendor") or {}, dict):
+            sp["filament"].pop("vendor")
+    if len(out) < len(spools):
+        log.warning("Skipped %d spool(s) with no id or filament", len(spools) - len(out))
+    return out
 
 
 def ping(spoolman_url: str) -> dict:
@@ -88,11 +101,20 @@ def spoolman_use(spool_id: int, grams: float) -> None:
     _spool_cache["time"] = 0.0
 
 
-def spoolman_unuse(spool_id: int, grams: float) -> None:
-    path = f"spool/{int(spool_id)}"
-    used = float((sm_req("GET", path) or {}).get("used_weight") or 0)
-    sm_req("PATCH", path, {"used_weight": round(max(0.0, used - grams), 1)})
+def spool_used(spool_id: int) -> float:
+    return float((sm_req("GET", f"spool/{int(spool_id)}") or {}).get("used_weight") or 0)
+
+
+def spool_set_used(spool_id: int, grams: float) -> None:
+    sm_req("PATCH", f"spool/{int(spool_id)}", {"used_weight": grams})
     _spool_cache["time"] = 0.0
+
+
+def _unanswered(exc: Exception) -> bool:
+    """True when a request may have reached Spoolman although no good answer came back."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code >= 500
+    return not isinstance(getattr(exc, "reason", None), (ConnectionRefusedError, socket.gaierror))
 
 
 def _spoolman_error(exc: Exception) -> str:

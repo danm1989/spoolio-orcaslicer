@@ -84,3 +84,12 @@
   #nav-card button:hover { border-color: var(--orca-accent); }
   @media (max-width: 1100px) { #nav-prog .mt { display: none; } }
   @media (max-width: 960px) { #app-header .tabs button:not(.on) .lb { display: none; } #app-header h2 { display: none; } }
+  @media (max-width: 600px) {
+    #nav-prog, #app-header .tabs button.on .lb, #app-header #sync-btn span { display: none; }
+    #app-header #sync-btn { padding: 0 9px !important; gap: 0; }
+    #app-header { padding: 0 8px; gap: 4px; }
+    #app-header .tabs { gap: 2px; }
+    #app-header .tabs button { padding: 0 7px !important; gap: 4px !important; }
+    #app-header .cnt { display: none; }
+    #app-header .header-actions, #app-header .header-actions > span { gap: 4px; }
+  }

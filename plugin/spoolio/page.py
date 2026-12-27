@@ -541,7 +541,7 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
             elif msg_type == "printer_test":
                 _bg(lambda: self.post_message(printer_test(data)))
             elif msg_type in ("usage_mode", "usage_book", "usage_undo", "usage_skip", "usage_reopen"):
-                _bg(lambda: self.post_message({"type": "usage", "usage": usage_action(data)}))
+                _bg(self._usage_do, data)
             elif msg_type == "stats":
                 _bg(lambda: self.post_message({"type": "stats", "stats": stats_data(data.get("period"))}))
             elif msg_type == "plate_recheck":
@@ -553,6 +553,15 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
 
     def _spoolman_url(self):
         return cfg().get("spoolman_url", "")
+
+    def _usage_do(self, data):
+        try:
+            state = usage_action(data)
+        except Exception:
+            # The page waits for a reply before its buttons work again.
+            log.exception("A booking action failed")
+            state = usage_state()
+        self.post_message({"type": "usage", "usage": state})
 
     def _tm_scan(self, auto):
         r = tm_state(auto)

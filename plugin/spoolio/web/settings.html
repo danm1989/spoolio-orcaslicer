@@ -59,7 +59,7 @@
   .seg label { margin: 0; padding: 6px 18px; cursor: pointer; border-right: 1px solid var(--orca-border); }
   .seg label:last-child { border-right: 0; }
   .seg label.on { background: var(--orca-accent); color: var(--orca-accent-fg); font-weight: 700; }
-  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg input { position: absolute; width: 1px; opacity: 0; pointer-events: none; }
   .ws-card {
     display: flex; gap: 11px; align-items: flex-start; padding: 13px 14px 11px;
     border: 1px solid var(--orca-border); border-radius: 14px;
@@ -106,6 +106,7 @@
   .cur-row { display: flex; gap: 14px; font-size: 13px; }
   .cur-row .nm { flex: 1; font-weight: 600; }
   #cur-seg label { white-space: nowrap; padding: 6px 12px; }
+  @media (max-width: 600px) { #cur-seg { flex-wrap: wrap; } }
   .st-off { display: none; color: var(--orca-muted); font-style: italic; }
   .stats-off #stats-opts, .stats-off #cur-prev { display: none; }
   .stats-off #stats-off { display: block; }

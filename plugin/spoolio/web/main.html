@@ -788,13 +788,15 @@
       let who;
       if (r.state === "booked") {
         who = esc(r.label) + '<span class="u-chip">Booked ' + usageGrams(r.grams) + '</span>';
-      } else if (r.spool) {
-        who = esc(r.label) + (r.how === "rfid" ? '<span class="u-chip">Matched by RFID</span>' :
-          r.how === "gate" ? '<span class="u-chip">Matched by Gate</span>' : r.how === "tool" ? '<span class="u-chip">Set on Toolhead</span>' : r.how === "cfs" ? '<span class="u-chip">Set in CFS Slot</span>' :
-          r.how === "pin" ? '<span class="u-chip">Set in AMS Slot</span>' : "");
       } else {
-        who = '<select data-usage="spool">' + spoolOptions(r).replace('value="' + esc(edit.spool || "") + '"', 'value="' + esc(edit.spool || "") + '" selected') + '</select>' +
-          '<span class="u-chip warn">Not Identified</span>';
+        const pick = String(edit.spool !== undefined ? edit.spool : r.spool || "");
+        let opts = spoolOptions(r);
+        if (r.spool && opts.indexOf('value="' + esc(r.spool) + '"') < 0) opts += '<option value="' + esc(r.spool) + '">' + esc(r.label) + '</option>';
+        const chip = !r.spool ? '<span class="u-chip warn">Not Identified</span>' : pick !== String(r.spool) ? "" :
+          r.how === "rfid" ? '<span class="u-chip">Matched by RFID</span>' : r.how === "gate" ? '<span class="u-chip">Matched by Gate</span>' :
+          r.how === "tool" ? '<span class="u-chip">Set on Toolhead</span>' : r.how === "cfs" ? '<span class="u-chip">Set in CFS Slot</span>' :
+          r.how === "pin" ? '<span class="u-chip">Set in AMS Slot</span>' : "";
+        who = '<select data-usage="spool">' + opts.replace('value="' + esc(pick) + '"', 'value="' + esc(pick) + '" selected') + '</select>' + chip;
       }
       const input = r.state === "booked" ? "" : '<input class="u-g" data-usage="grams" type="number" min="0" step="0.1" value="' + esc(grams) + '"> g';
       return '<div class="u-row" data-slot="' + r.slot + '"><span class="d" style="background:' + esc(colour) + '"></span>' +
@@ -825,7 +827,9 @@
         p.state === "skipped" ? '<button class="sbtn" data-usage="reopen"' + busy + ' title="Bring this print back to book it">Book</button>' :
         (p.state === "pending" ? '<button class="sbtn ghost" data-usage="skip"' + busy + ' title="Leave this print unbooked">Skip</button>' : "") +
         '<button class="sbtn primary" data-usage="book"' + busy + '>' + (usageBooking === p.id ? "Booking..." : "Book") + '</button>';
-      const rows = p.state === "pending" ? p.rows.map(function (r) { return usageRow(p, r); }).join("") :
+      // An undone print can be booked again, so its spools and grams can be changed as before.
+      const open = p.state === "pending" || p.state === "undone";
+      const rows = open ? p.rows.map(function (r) { return usageRow(p, r); }).join("") :
         p.rows.map(function (r) {
           const colour = r.colour ? "#" + String(r.colour).replace(/^#/, "") : "#888";
           return '<div class="u-row"><span class="d" style="background:' + esc(colour) + '"></span>' +
@@ -833,11 +837,12 @@
             '<span class="u-spool">' + esc(r.label) + '</span><span class="u-amt">' + (r.state === "skipped" ? "Skipped" : usageGrams(r.grams)) + '</span>' +
             (r.error ? '<div class="u-err">' + esc(r.error) + '</div>' : "") + '</div>';
         }).join("");
-      const note = p.state !== "pending" ? "" :
+      const note = !open ? "" :
         p.tracked ? "Moonraker is linked to Spoolman and may have booked this print already. Check Spoolman before booking it here." :
         p.late ? "Spoolio lost contact with the printer during this print, so check the grams before booking." :
+        p.src === "slice" ? "Grams come from your last slice, so check them before booking." :
         p.result === "finished" ? "" : "The print did not finish, so the grams are an estimate from its progress. Set a slot to 0 g to leave it out, or Skip to book nothing.";
-      return '<div class="u-card' + (p.state === "undone" || p.state === "skipped" ? " undone" : "") + '" data-run="' + esc(p.id) + '"><div class="u-h"><b>' + esc(p.name) + '</b>' +
+      return '<div class="u-card' + (p.state === "skipped" ? " undone" : "") + '" data-run="' + esc(p.id) + '"><div class="u-h"><b>' + esc(p.name) + '</b>' +
         '<span class="sub">' + esc(p.printer) + ' · ' + result + ' · ' + rbWhen(p.time) + '</span>' + chip + btn + '</div>' + rows +
         (note ? '<div class="ams-note" style="margin: 6px 0 0">' + note + '</div>' : "") + '</div>';
     }
@@ -899,7 +904,7 @@
     function setUsage(u, done) {
       usage = u;
       Object.keys(usageEdits).forEach(function (id) {
-        if (!usage.prints.some(function (e) { return e.id === id && e.state === "pending"; })) delete usageEdits[id];
+        if (!usage.prints.some(function (e) { return e.id === id && (e.state === "pending" || e.state === "undone"); })) delete usageEdits[id];
       });
       if (done && (usageBooking || usageUndoing)) {
         usageBooking = false;
@@ -974,7 +979,7 @@
           const g = row.querySelector('input[data-usage="grams"]');
           if (!g) return null;
           const out = { slot: Number(row.dataset.slot), grams: Number(g.value) };
-          if (sel && sel.value) out.spool = sel.value;
+          if (sel) out.spool = sel.value;
           return out;
         }).filter(Boolean);
         usageBooking = card.dataset.run;
@@ -1552,7 +1557,7 @@
     }
 
     function stCol(c) {
-      return c ? "#" + c : "#888";
+      return /^[0-9a-f]{6,8}$/i.test(c) ? "#" + c : "#888";
     }
 
     function stDate(t) {
@@ -2087,7 +2092,7 @@
               '<rect x="0" y="7" width="5" height="5" rx="1"></rect>' +
               '<rect x="7" y="7" width="5" height="5" rx="1"></rect>' +
             '</svg>' +
-            '<span>' + vendorName + '</span>' +
+            '<span>' + esc(vendorName) + '</span>' +
           '</div>'
         : '';
       const tip = [name, vendorName, remainingLabel + (typeof original === "number" ? " of " + formatWeight(original) : "") + " left"].filter(Boolean).join(" · ");
@@ -2095,7 +2100,7 @@
       const searchQuery = [vendorName, s.lot_nr || name].filter(Boolean).join(" ");
       const cartHtml = (cart && typeof remaining === "number" && remaining < lowStockGrams)
         ? '<button class="spool-cart" data-q="' + encodeURIComponent(searchQuery) + '" ' +
-            'title="Low stock - search online for ' + searchQuery.replace(/"/g, "") + '">' +
+            'title="Low stock - search online for ' + esc(searchQuery) + '">' +
             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
               '<circle cx="9" cy="20" r="1.4"></circle><circle cx="18" cy="20" r="1.4"></circle>' +
               '<path d="M2 3h3l2.4 12.2a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.1L21 8H6"></path>' +
@@ -2108,7 +2113,7 @@
             '</svg></button>'
         : '';
       const rfidHtml = tags.length
-        ? '<div class="spool-rfid" title="RFID: ' + tags.join(", ") + '">' +
+        ? '<div class="spool-rfid" title="RFID: ' + esc(tags.join(", ")) + '">' +
             '<span>RFID</span>' +
             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">' +
               '<circle cx="5" cy="19" r="1.8" fill="currentColor" stroke="none"></circle>' +
@@ -2130,7 +2135,7 @@
             '</svg></div>'
         : '';
       return (
-        '<div class="spool-card' + (isWarn ? ' spool-warn' : '') + '" data-sid="' + s.id + '"' + (show.hover ? '' : ' title="' + tip.replace(/"/g, "&quot;") + '"') + '>' +
+        '<div class="spool-card' + (isWarn ? ' spool-warn' : '') + '" data-sid="' + s.id + '"' + (show.hover ? '' : ' title="' + esc(tip) + '"') + '>' +
           warnBadge +
           tagHtml +
           '<div class="spool-body">' +
@@ -2140,13 +2145,13 @@
             '</div>' +
             '<div class="spool-main">' +
               '<div class="spool-top">' +
-                '<div class="spool-title spool-tline"><span class="spool-name">' + name + '</span>' + dupeHtml + editHtml + '</div>' +
+                '<div class="spool-title spool-tline"><span class="spool-name">' + esc(name) + '</span>' + dupeHtml + editHtml + '</div>' +
                 '<div class="spool-weight' + (tint ? ' low" style="color:' + tint : '') + '">' + wHtml + cartHtml + '</div>' +
               '</div>' +
               '<div class="spool-bar-track" title="' + percentTitle + '">' +
                 '<div class="spool-bar-fill" style="width:' + (percent === null ? 0 : percent) + '%;background:' + main + '"></div>' +
               '</div>' +
-              '<div class="spool-subtitle"><span class="sub-text">' + subtitle + '</span>' + chipHtml + '</div>' +
+              '<div class="spool-subtitle"><span class="sub-text">' + esc(subtitle) + '</span>' + chipHtml + '</div>' +
             '</div>' +
           '</div>' +
         '</div>'

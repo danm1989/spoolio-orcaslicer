@@ -11,7 +11,19 @@ import threading
 import time
 from pathlib import Path
 
-from ..core import DATA_DIR, AuthError, _cfg_lock, _hex6, _int, _load, _read_c, _save, log, source
+from ..core import (
+    DATA_DIR,
+    AuthError,
+    _cfg_lock,
+    _hex6,
+    _int,
+    _load,
+    _read,
+    _read_c,
+    _save,
+    log,
+    source,
+)
 
 LOCAL_PORT = 8883
 
@@ -263,8 +275,8 @@ def _code_key(pid: str) -> str:
     return f"{source()}:{pid}"
 
 
-def read_codes() -> dict:
-    data = _load(CODES_FILE, {}, _read_c)
+def read_codes(rd=None) -> dict:
+    data = _load(CODES_FILE, {}, rd or _read_c)
     return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
 
 
@@ -279,7 +291,7 @@ def save_printer_code(pid: object, code: object) -> None:
         return
     code = re.sub(r"\s", "", str(code or ""))[:64]
     with _cfg_lock:
-        codes = read_codes()
+        codes = read_codes(_read)
         if code:
             codes[_code_key(pid)] = code
         else:
@@ -290,7 +302,11 @@ def save_printer_code(pid: object, code: object) -> None:
 def prune_codes() -> None:
     mine = {_code_key(p["id"]) for p in printers_cfg() if p.get("ip")}
     with _cfg_lock:
-        codes = read_codes()
+        try:
+            codes = read_codes(_read)
+        except OSError:
+            log.exception("Printer codes not tidied, as they couldn't be read")
+            return
         kept = {k: v for k, v in codes.items() if not k.startswith(f"{source()}:") or k in mine}
         if kept != codes:
             write_codes(kept)
