@@ -23,7 +23,7 @@ import orca
 _SLICING = hasattr(getattr(orca, "slicing", None), "SlicingPipelineCapabilityBase")
 
 PLUGIN_NAME = "Spoolio"
-PLUGIN_VERSION = "0.19.0"
+PLUGIN_VERSION = "0.20.0"
 
 DEFAULT_SPOOLMAN_URL = "http://raspberrypi:7912"
 LOW_DEFAULT = 100  # grams

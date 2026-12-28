@@ -1,3 +1,34 @@
+## [0.20.0] - 2026-12-28
+
+Printers with both a direct drive and a Bowden extruder, such as the Bambu Lab X2D, can now have their own tuning for each one, and Wasted Filament now works on more printers. Booking has also been reworked, so Spoolio asks you when it can’t be sure which spool to use.
+
+### Added
+- Added separate direct drive and Bowden tuning for printers that have both, such as the X2D ([#23](https://github.com/danm1989/spoolio-orcaslicer/issues/23) (@whipstein)), with a new Extruder switch in Edit Spool > OrcaSlicer Settings.
+
+- Added Wasted Filament and Usage Ratios for Flashforge, Klipper, PrusaLink, OctoPrint and Creality printers, counted from your sliced G-code for prints sliced while Spoolio is running.
+
+- Added a Spoolio Logo setting in Appearance. The logo takes your theme’s colours by default, or you can pick one of eight colour sets.
+
+### Changed
+- Book Automatically now only books a print when it’s sure which tray fed each filament, using the trays your Bambu printer reports. Anything else waits in Recent Bookings for you to check, for example after a spool change or runout, a dropped connection or an unreadable job file.
+  - Note: If your printer’s firmware doesn’t report those trays, prints with more than one filament now wait for you to book them.
+
+- The first row of the Calibrated Values grid is now called All Sizes.
+
+### Fixed
+- Fixed several booking problems: spools being charged twice, the wrong spool or another printer’s slice being used, undone prints that couldn’t be rebooked or left Stats wrong, and prints missed or under-counted after a dropped connection, sleep or closing OrcaSlicer. Printers are now followed without opening Spoolio first, and prints Spoolio didn’t see finish wait for you to check them.
+  - Note: The above fixes only manifested in certain scenarios, e.g. two printers connected and finishing prints at exactly the same time, or Spoolman dropping a connection due to a Docker reboot, an update etc. Some were also introduced and fixed as part of the filament tracking via G-code update for the printer firmwares mentioned above.
+
+- Fixed settings, usage and history being overwritten when Spoolio couldn’t read their files.
+
+- Fixed a saved pressure advance value doing nothing when Enable Pressure Advance was off. Spoolio now switches it on.
+
+- Fixed pages not showing or presets not syncing because of unusual Spoolman data, and layout problems in narrow and short windows.
+
+- Fixed OrcaSlicer Settings in Spoolman being replaced when Spoolio couldn’t read them ([#27](https://github.com/danm1989/spoolio-orcaslicer/issues/27) (@PatrickGlatz)). Spoolio now leaves them as they are, names the filament, and backs up the old value to orca_settings_backup.jsonl before any change.
+
+- Fixed Delete Old Fields also removing values that were never moved into OrcaSlicer Settings. It now keeps those fields and names them.
+
 ## [0.19.0] - 2026-12-26
 
 Rest the pointer on a spool and Spoolio now opens a status card with its usage trend, recent prints and a new drying status that tracks when you last dried a spool. Advanced Tuning has been completely reworked for a better user experience and added support for Flashforge printers over Live Link.
