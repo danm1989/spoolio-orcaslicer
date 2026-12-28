@@ -2,7 +2,7 @@ name: Publish to OrcaCloud
 
 on:
   release:
-    types: [published]
+    types: [released]
 
 permissions:
   id-token: write
