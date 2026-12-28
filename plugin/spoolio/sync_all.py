@@ -4,8 +4,9 @@
 
 import json
 import re
+import time
 
-from .core import _cells, _nsz, _spool_cache, cfg, cfg_edit, log
+from .core import DATA_DIR, _cells, _nsz, _spool_cache, cfg, cfg_edit, log
 from .keys import DEC_RX, EXTS, NZ_ORDER, PRESET_RESERVED_KEYS
 from .orca_sets import SET_NAMES
 
@@ -18,6 +19,13 @@ FS_NAMES = {**SET_NAMES, "default_filament_colour": "Colour", "filament_density"
             "filament_max_volumetric_speed": "Max Volumetric Speed", "filament_retraction_length": "Retraction Length",
             "filament_retraction_speed": "Retraction Speed"}
 _fs: dict = {"pend": {}}
+OS_BACKUP = DATA_DIR / "orca_settings_backup.jsonl"
+BACKUP_MAX = 1024 * 1024
+UNREADABLE = "Spoolio can't read the OrcaSlicer Settings in Spoolman, so it didn't change them. Fix that field in Spoolman first."
+
+
+class OsUnreadable(ValueError):
+    pass
 
 
 def fs_label(k: str) -> str:
@@ -37,19 +45,54 @@ def fs_show(v: object) -> str:
 
 def _os(ex: object) -> dict:
     """The OrcaSlicer settings Spoolio keeps in Spoolman: {"*" or printer name: {key: serialized value}}."""
-    v = _dec(ex.get(OS_KEY) if isinstance(ex, dict) else None)
+    return _os_read(ex)[0]
+
+
+def _os_read(ex: object) -> tuple[dict, bool]:
+    """_os, and whether writing it back would keep everything in the field, which may be typed by hand."""
+    v = ex.get(OS_KEY) if isinstance(ex, dict) else None
+    whole = True
+
+    def pairs(p):
+        nonlocal whole
+        d = dict(p)
+        whole = whole and len(d) == len(p)
+        return d
+
+    for _ in range(2):
+        if not isinstance(v, str) or not v.strip():
+            break
+        try:
+            v = json.loads(v, parse_int=str, parse_float=str, object_pairs_hook=pairs)
+        except (ValueError, RecursionError):
+            return {}, False
+    if v is None or isinstance(v, str) and not v.strip():
+        return {}, True
     if not isinstance(v, dict):
-        return {}
-    return {str(sc)[:40]: {str(k): x for k, x in m.items() if isinstance(x, str)}
-            for sc, m in v.items() if isinstance(m, dict)}
+        return {}, False
+    out = {}
+    for sc, m in v.items():
+        if not isinstance(m, dict):
+            whole = False
+            continue
+        x = out[sc] = {}
+        for k, val in m.items():
+            if isinstance(val, bool):
+                val = "1" if val else "0"
+            if isinstance(val, str):
+                x[k] = val
+            elif val is not None:
+                whole = False
+    return out, whole
 
 
 def _os_of(sp: dict, per: str, c: dict | None = None) -> dict:
     fx, sx = (sp.get("filament") or {}).get("extra"), sp.get("extra")
     f, s = (_os(fx), _os(sx) if per == "spool" else {}) if not c or c["sync"]["on"] else ({}, {})
-    if c and (lk := _tleg(c)):
-        f = _tover(f, _tmap(fx, lk))
-        if per == "spool":
+    if c:
+        if lk := _tleg(c, f"filament:{(sp.get('filament') or {}).get('id')}"):
+            f = _tover(f, _tmap(fx, lk))
+        if per == "spool" and (lk := _tleg(c, f"spool:{sp.get('id')}")):
             s = _tover(s, _tmap(sx, lk))
     if per != "spool":
         return f
@@ -206,7 +249,7 @@ def _apply_os(d: dict, m: dict, pns: set, size: str, base: str, own: set, vnt: l
 def fs_list(per: str) -> list[dict]:
     """Filaments (or spools) with OrcaSlicer settings stored in Spoolman."""
     url = cfg().get("spoolman_url", "")
-    own = _tleg_keys(parse_presets(cfg().get("presets")))
+    c = parse_presets(cfg().get("presets"))
     if _spool_cache["url"] != url or not url:
         return []
     out, seen = [], set()
@@ -215,13 +258,14 @@ def fs_list(per: str) -> list[dict]:
             continue
         f = sp["filament"]
         for ent, h in (("filament", f),) + ((("spool", sp),) if per == "spool" else ()):
-            m = _os(h.get("extra"))
-            if not any(m.values()) or (ent, h.get("id")) in seen:
+            m, whole = _os_read(h.get("extra"))
+            if whole and not any(m.values()) or (ent, h.get("id")) in seen:
                 continue
             seen.add((ent, h.get("id")))
+            own = _tleg_keys(c, f"{ent}:{h.get('id')}")
             nm = " ".join(x for x in ((f.get("vendor") or {}).get("name"), f.get("name") or f.get("material")) if x) or "Filament"
             out.append({"ent": ent, "id": h.get("id"), "c": _first_hex(f), "name": f"Spool #{sp.get('id')} · {nm}" if ent == "spool" else nm,
-                        "rows": [{"sc": sc, "k": k, "label": fs_label(k), "v": fs_show(v), "own": k in own}
+                        "bad": not whole, "rows": [{"sc": sc, "k": k, "label": fs_label(k), "v": fs_show(v), "own": k in own}
                                  for sc in sorted(m, key=lambda x: (x != "*", x)) for k, v in sorted(m[sc].items())]})
     return out
 
@@ -242,8 +286,8 @@ def fs_scan() -> list[dict]:
     e = ours(n)
     if not e or not getattr(ed, "is_dirty", True) or e["json"]["name"] in (cfg().get("fs_never") or []):
         return []
-    own = _tleg_keys(c) | {"enable_pressure_advance"}
     sp, f = e["spool"], e["spool"]["filament"]
+    own = _tleg_keys(c, f"filament:{f.get('id')}", f"spool:{sp.get('id')}") | {"enable_pressure_advance"}
     try:
         size = _nsz(api[0].printers.selected_preset_name()) or e["size"]
     except Exception:
@@ -375,14 +419,34 @@ def _fs_own(items: list[dict]) -> dict:
 
 def _fs_write(ent: str, eid, fn) -> None:
     raw = (sm_req("GET", f"{ent}/{eid}") or {}).get("extra") or {}
-    m = _os(raw)
+    m, whole = _os_read(raw)
+    if not whole:
+        log.warning("Left the OrcaSlicer Settings of %s %s alone, as Spoolio can't read all of it", ent, eid)
+        raise OsUnreadable(UNREADABLE)
     was = json.dumps(m, sort_keys=True)
     fn(m)
     m = {sc: x for sc, x in m.items() if x}
     if json.dumps(m, sort_keys=True) == was:
         return
+    _os_backup(ent, eid, raw)
     _fields(ent, {OS_KEY: ("OrcaSlicer Settings", "text")})
     sm_patch(f"{ent}/{eid}", {"extra": _extra_raw({OS_KEY: json.dumps(m, sort_keys=True) if m else ""}, raw)})
+
+
+def _os_backup(ent: str, eid, raw: dict) -> None:
+    """Keeps the value about to be replaced. If it can't be saved, nothing is rewritten."""
+    old = raw.get(OS_KEY)
+    try:
+        old = json.loads(old)
+    except (TypeError, ValueError):
+        pass
+    if not old:
+        return
+    OS_BACKUP.parent.mkdir(parents=True, exist_ok=True)
+    if OS_BACKUP.is_file() and OS_BACKUP.stat().st_size > BACKUP_MAX:
+        OS_BACKUP.replace(OS_BACKUP.with_name(OS_BACKUP.name + ".1"))
+    with open(OS_BACKUP, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "ent": ent, "id": eid, "value": old}) + "\n")
 
 
 def _os_top(m: dict, hits: list, k: str, n: str) -> tuple | None:
@@ -486,7 +550,6 @@ def fs_remove(ent: object, eid: object, sc: object = None, k: object = None) -> 
 
 from .presets import (
     _bval,
-    _dec,
     _mixed,
     _orca_base,
     _orca_fits,

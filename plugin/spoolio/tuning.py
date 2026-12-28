@@ -59,22 +59,30 @@ def _tfmt(v) -> str:
     return f"{float(v):.10g}"
 
 
-def _tleg(c: dict) -> list[str]:
-    """Advanced Tuning keys still read from Spoolio's old tuning fields, until they're moved to orca_settings."""
+def _tkeys(c: dict) -> list[str]:
     t = c.get("tune") or {}
-    return [x[0] for x in TUNE if t.get("on") and not t.get("moved") and (t.get("keys") or {}).get(x[0])]
+    return [x[0] for x in TUNE if t.get("on") and (t.get("keys") or {}).get(x[0])]
 
 
-def _tleg_keys(c: dict) -> set:
-    k = {x[3] for x in TUNE if x[0] in _tleg(c)}
+def _tleg(c: dict, who: str = "") -> list[str]:
+    """Advanced Tuning keys still read from Spoolio's old tuning fields: all of them until the move to
+    orca_settings, then only for a "filament:3" or "spool:7" the move had to leave."""
+    t = c.get("tune") or {}
+    return _tkeys(c) if not t.get("moved") or who in (t.get("held") or ()) else []
+
+
+def _skeys_of(keys: list[str]) -> set:
+    k = {x[3] for x in TUNE if x[0] in keys}
     return k | {"enable_pressure_advance"} if "pressure_advance" in k else k
+
+
+def _tleg_keys(c: dict, *who: str) -> set:
+    return _skeys_of([k for w in who or ("",) for k in _tleg(c, w)])
 
 
 def _town(c: dict) -> set:
     """Spoolman fields that were Advanced Tuning's own, moved or not: not hand-made OrcaSlicer fields."""
-    t = c.get("tune") or {}
-    k = {x[3] for x in TUNE if t.get("on") and (t.get("keys") or {}).get(x[0])}
-    return k | {"enable_pressure_advance"} if "pressure_advance" in k else k
+    return _skeys_of(_tkeys(c))
 
 
 def _tmap(ex: object, keys) -> dict:
@@ -208,6 +216,8 @@ def live_tune() -> list[dict]:
             k = _num_or(t.get("k"))
             if not sp or k is None:
                 continue
+            if _tleg(c, f"filament:{(sp.get('filament') or {}).get('id')}") or _tleg(c, f"spool:{sp.get('id')}"):
+                continue
             p = prs[st["link"]]
             g = c["printers"].get(p["id"], {}).get("group") or ""
             pns = {p["name"].casefold(), g.casefold()} - {""}
@@ -234,25 +244,40 @@ def _tm_where(sc: str) -> str:
     return "All Printers" if sc == "*" else sc
 
 
+def _tm_name(ent: str, e: dict) -> str:
+    f = e.get("filament") or {} if ent == "spool" else e
+    nm = " ".join(x for x in ((f.get("vendor") or {}).get("name"), f.get("name") or f.get("material")) if x) or "Filament"
+    return f"Spool #{e.get('id')} · {nm}" if ent == "spool" else nm
+
+
 def tm_scan() -> dict:
-    """What moving Advanced Tuning's old fields into orca_settings would copy."""
+    """What moving Advanced Tuning's old fields into orca_settings would copy, and what it has to leave."""
     c = parse_presets(cfg().get("presets"))
-    keys = _tleg(c)
+    keys = _tkeys(c)
+    held = c["tune"]["held"] if c["tune"]["moved"] else None
     rows = {t[3]: {"k": t[0], "label": t[2], "fil": 0, "spool": 0, "to": []} for t in TUNE if t[0] in keys}
-    todo, n, hid = [], 0, 0
+    todo, skipped, n, hid = [], [], 0, 0
     ents = [("filament", sm_req("GET", "filament") or [])]
-    if c["per"] == "spool":
+    if c["per"] == "spool" or any(x.startswith("spool:") for x in held or ()):
         ents.append(("spool", sm_req("GET", "spool?allow_archived=true") or []))
     for ent, items in ents:
         for e in items:
             if not isinstance(e, dict) or not isinstance(e.get("extra"), dict):
                 continue
+            if held is not None and f"{ent}:{e.get('id')}" not in held:
+                continue
             t = _tmap(e["extra"], keys)
-            m = _os(e["extra"])
+            m, whole = _os_read(e["extra"])
             if not t:
                 continue
             tc = {sc.casefold(): x for sc, x in t.items()}
-            hid += sum(1 for sc, x in m.items() for k, v in x.items() if k in tc.get(sc.casefold(), {}) and tc[sc.casefold()][k] != v)
+            new = sum(1 for sc, x in m.items() for k, v in x.items() if k in tc.get(sc.casefold(), {}) and tc[sc.casefold()][k] != v)
+            if not whole:
+                log.warning("Can't move the tuning values of %s %s: Spoolio can't read all of its OrcaSlicer Settings",
+                            ent, e.get("id"))
+                skipped.append({"ent": ent, "id": e.get("id"), "name": _tm_name(ent, e)})
+                continue
+            hid += new
             for sc, x in t.items():
                 for k in x:
                     r = rows.get(k)
@@ -264,22 +289,57 @@ def tm_scan() -> dict:
                         r["to"].append(w)
                     n += 1
             todo.append((ent, e.get("id"), t))
-    return {"ok": True, "rows": [r for r in rows.values() if r["fil"] or r["spool"]], "n": n, "hidden": hid, "todo": todo}
+    return {"ok": True, "rows": [r for r in rows.values() if r["fil"] or r["spool"]], "n": n, "hidden": hid,
+            "todo": todo, "skipped": skipped, "legacy": held is None}
 
 
-def _tm_fields() -> list[dict]:
-    out = []
-    for ent in ("filament", "spool"):
-        out += [{"ent": ent, "key": f.get("key")} for f in sm_req("GET", f"field/{ent}") or []
-                if isinstance(f, dict) and f.get("key") in TM_OLD]
-    return out
+def _leaves(v: object) -> int:
+    if isinstance(v, dict):
+        return sum(_leaves(x) for x in v.values())
+    return 0 if v in (None, "", []) else 1
 
 
-def _tm_done() -> None:
+def _tm_copied(ex: dict, key: str, m: dict, own: set) -> bool:
+    """Whether orca_settings holds everything one old field does. A value Advanced Tuning used may have changed
+    since the move; one it never used has to match."""
+    n = _leaves(_dec(ex.get(key)))
+    if not n:
+        return True
+    t = _tmap({key: ex[key]}, [x[0] for x in TUNE])
+    vals = [(sc, k, v) for sc, x in t.items() for k, v in x.items() if k != "enable_pressure_advance"]
+    if len(vals) != n:
+        return False
+    for sc, k, v in vals:
+        cur = next((x[k] for s, x in m.items() if s.casefold() == sc.casefold() and k in x), None)
+        if cur is None or k not in own and any(_num_or(x) != _num_or(v) for x in _cells(cur)):
+            return False
+    return True
+
+
+def _tm_fields() -> tuple[list[dict], list[str]]:
+    """Spoolio's old tuning fields that are safe to delete, and the names of those holding values to keep."""
+    own = _town(parse_presets(cfg().get("presets")))
+    out, kept = [], set()
+    for ent, path in (("filament", "filament"), ("spool", "spool?allow_archived=true")):
+        fs = [{"ent": ent, "key": f.get("key")} for f in sm_req("GET", f"field/{ent}") or []
+              if isinstance(f, dict) and f.get("key") in TM_OLD]
+        out += fs
+        for e in (sm_req("GET", path) or []) if fs else []:
+            ex = e.get("extra") if isinstance(e, dict) else None
+            if isinstance(ex, dict):
+                m = _os(ex)
+                used = own if ent == "filament" else set()
+                kept |= {f["key"] for f in fs if not _tm_copied(ex, f["key"], m, used)}
+    return [f for f in out if f["key"] not in kept], sorted(kept)
+
+
+def _tm_done(skipped: list | tuple = (), moving: bool = False) -> None:
     def put(st):
         p = st["presets"] = parse_presets(st.get("presets"))
+        if moving or not p["tune"]["moved"]:
+            p["sync"]["on"] = True
         p["tune"]["moved"] = True
-        p["sync"]["on"] = True
+        p["tune"]["held"] = [f"{x['ent']}:{x['id']}" for x in skipped]
     cfg_edit(put)
 
 
@@ -289,23 +349,24 @@ def tm_apply() -> dict:
         sc = tm_scan()
         for ent, eid, t in sc["todo"]:
             _fs_write(ent, eid, lambda m, t=t: (lambda new: (m.clear(), m.update(new)))(_tover(m, t)))
-        _tm_done()
-        fields = _tm_fields()
+        _tm_done(sc["skipped"], bool(sc["n"]))
+        fields, kept = _tm_fields()
     except Exception as exc:
         log.warning("Moving tuning values failed: %s", exc)
         return {"ok": False, "error": _sm_err(exc)}
     log.info("Moved %d tuning values into OrcaSlicer Settings", sc["n"])
     _spool_cache["time"] = 0.0
     _bg(presets_sync, None, True)
-    return {"ok": True, "n": sc["n"], "fields": fields}
+    return {"ok": True, "n": sc["n"], "fields": fields, "kept": kept, "skipped": sc["skipped"]}
 
 
 def tm_delete() -> dict:
     """Deletes Spoolio's old tuning fields from Spoolman, once their values are in orca_settings."""
-    if _tleg(parse_presets(cfg().get("presets"))):
+    c = parse_presets(cfg().get("presets"))
+    if _tleg(c) or c["tune"]["held"]:
         return {"ok": False, "error": "Move your tuning values first, so nothing is lost."}
     try:
-        fields = _tm_fields()
+        fields, kept = _tm_fields()
         for f in fields:
             sm_req("DELETE", f"field/{f['ent']}/{f['key']}")
     except Exception as exc:
@@ -313,26 +374,29 @@ def tm_delete() -> dict:
         return {"ok": False, "error": _sm_err(exc)}
     _spool_cache["time"] = 0.0
     log.info("Deleted old tuning fields: %s", ", ".join(f"{f['ent']}.{f['key']}" for f in fields))
-    return {"ok": True, "n": len(fields)}
+    return {"ok": True, "n": len(fields), "kept": kept}
 
 
 def tm_state(auto: bool) -> dict | None:
     c = parse_presets(cfg().get("presets"))
-    off = {"ok": True, "n": 0, "fields": [], "rows": [], "off": True}
+    off = {"ok": True, "n": 0, "fields": [], "kept": [], "rows": [], "skipped": [], "off": True}
     if source() != "spoolman" or not c["on"]:
         return off
     try:
-        if _tleg(c):
+        if _tleg(c) or c["tune"]["held"]:
             if auto and cfg().get("tm_later"):
                 return None
             sc = tm_scan()
             sc.pop("todo")
             if not sc["n"]:
-                _tm_done()
-                return {**off, "off": False, "fields": _tm_fields()}
+                _tm_done(sc["skipped"])
+                if not sc["skipped"]:
+                    fields, kept = _tm_fields()
+                    return {**off, "off": False, "fields": fields, "kept": kept}
             return sc
         if c["tune"]["moved"]:
-            return {**off, "off": False, "fields": _tm_fields()}
+            fields, kept = _tm_fields()
+            return {**off, "off": False, "fields": fields, "kept": kept}
     except Exception as exc:
         log.warning("Checking the old tuning fields failed: %s", exc)
         return None
@@ -351,6 +415,7 @@ def tune_apply(ids: object, save: bool) -> dict:
     if not save:
         cfg_edit(lambda s: s.update(tune_skip=(list(s.get("tune_skip") or []) + [x["id"] for x in items])[-300:]))
         return {"ok": True}
+    n, left = 0, []
     try:
         for x in items:
             ent, eid = ("spool", x["sid"]) if x["lvl"] == "spool" else ("filament", x["fid"])
@@ -364,15 +429,23 @@ def tune_apply(ids: object, save: bool) -> dict:
                 to = _oscope(x["printer"], "", e)
                 sc = next((k for k in m if k.strip().casefold() == to.casefold()), to)
                 m.setdefault(sc, {}).update(pressure_advance=_tfmt(x["new"]), enable_pressure_advance="1")
-            _fs_write(ent, eid, edit)
+            try:
+                _fs_write(ent, eid, edit)
+                n += 1
+            except OsUnreadable:
+                left.append(x["name"])
     except Exception as exc:
         log.warning("Saving tuning to Spoolman failed: %s", exc)
         return {"ok": False, "error": _sm_err(exc)}
-    log.info("Saved %d calibrated pressure advance values to Spoolman", len(items))
+    log.info("Saved %d calibrated pressure advance values to Spoolman", n)
     _spool_cache["time"] = 0.0
-    if items:
+    if n:
         _bg(presets_sync, None, True)
-    return {"ok": True, "n": len(items)}
+    names = ", ".join(dict.fromkeys(left))
+    if left and not n:
+        return {"ok": False, "error": f"Spoolio can't read the OrcaSlicer Settings of {names} in Spoolman, "
+                                      "so it didn't change them. Fix that field in Spoolman first."}
+    return {"ok": True, "n": n, "left": names}
 
 
 from .live.common import _live, _live_lock
@@ -391,4 +464,15 @@ from .presets import (
 )
 from .printers import printers_cfg
 from .spoolman import _first_hex, _sm_err, _tag_ids, sm_req, spool_tags
-from .sync_all import _fs_write, _os, _os_of, _os_res, _oscope, _otype, _tfit, _tpart
+from .sync_all import (
+    OsUnreadable,
+    _fs_write,
+    _os,
+    _os_of,
+    _os_read,
+    _os_res,
+    _oscope,
+    _otype,
+    _tfit,
+    _tpart,
+)

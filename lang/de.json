@@ -1067,5 +1067,16 @@
  "Spoolio couldn't tell which tray fed this print, so check the spools": "Spoolio konnte nicht erkennen, welcher Schacht diesen Druck gespeist hat. Bitte prüfe die Spulen.",
  "Spoolman didn't confirm this booking yet. Try again in a minute.": "Spoolman hat diese Buchung noch nicht bestätigt. Versuche es in einer Minute erneut.",
  "Couldn't save the booking list, so nothing was sent to Spoolman": "Die Buchungsliste konnte nicht gespeichert werden, deshalb wurde nichts an Spoolman gesendet",
- "Grams come from your last slice, so check them before booking.": "Die Gramm stammen aus deinem letzten Slicen. Prüfe sie vor dem Buchen."
+ "Grams come from your last slice, so check them before booking.": "Die Gramm stammen aus deinem letzten Slicen. Prüfe sie vor dem Buchen.",
+ "Spoolio can't read the OrcaSlicer Settings in Spoolman, so it didn't change them. Fix that field in Spoolman first.": "Spoolio kann die OrcaSlicer-Einstellungen in Spoolman nicht lesen und hat sie deshalb nicht geändert. Korrigiere zuerst dieses Feld in Spoolman.",
+ "Spoolio can't read the OrcaSlicer Settings field in Spoolman for this spool, so it won't change it. Fix the field in Spoolman, then open this again.": "Spoolio kann das Feld OrcaSlicer Settings dieser Spule in Spoolman nicht lesen und ändert es deshalb nicht. Korrigiere das Feld in Spoolman und öffne dies erneut.",
+ "Spoolio can't read the OrcaSlicer Settings field in Spoolman for this filament, so it won't change it. Fix the field in Spoolman, then open this again.": "Spoolio kann das Feld OrcaSlicer Settings dieses Filaments in Spoolman nicht lesen und ändert es deshalb nicht. Korrigiere das Feld in Spoolman und öffne dies erneut.",
+ "Spoolio can't read the OrcaSlicer Settings in Spoolman for these, so it won't change them. They keep using the old tuning fields.": "Spoolio kann die OrcaSlicer-Einstellungen in Spoolman für diese Einträge nicht lesen und ändert sie deshalb nicht. Sie verwenden weiter die alten Tuning-Felder.",
+ "Fix that field in Spoolman, then open Settings again and select Move Values.": "Korrigiere dieses Feld in Spoolman, öffne dann die Einstellungen erneut und wähle Werte verschieben.",
+ "Tuning Values Not Moved": "Tuning-Werte nicht verschoben",
+ "Some settings in Spoolman can't be read.": "Einige Einstellungen in Spoolman sind nicht lesbar.",
+ "Can't Read": "Nicht lesbar",
+ "Spoolio can't read all of this field, so it won't change it. Fix the OrcaSlicer Settings field in Spoolman.": "Spoolio kann dieses Feld nicht vollständig lesen und ändert es deshalb nicht. Korrigiere das Feld OrcaSlicer Settings in Spoolman.",
+ "Spoolio won't delete an old field that holds a value missing from your OrcaSlicer Settings.": "Spoolio löscht kein altes Feld, das einen Wert enthält, der in deinen OrcaSlicer-Einstellungen fehlt.",
+ "To copy a value across, open Edit Spool, OrcaSlicer Settings. Once you no longer need a field, you can delete it in Spoolman.": "Um einen Wert zu übernehmen, öffne Spule bearbeiten, OrcaSlicer-Einstellungen. Sobald du ein Feld nicht mehr brauchst, kannst du es in Spoolman löschen."
 }

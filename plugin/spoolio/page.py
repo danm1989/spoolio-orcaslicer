@@ -697,7 +697,8 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
                 s["stats"] = parse_stats(stats)
             if presets is not None:
                 old = parse_presets(s.get("presets"))
-                s["presets"] = parse_presets({**presets, "use": old["use"]}) if isinstance(presets, dict) else old
+                s["presets"] = (parse_presets({**presets, "use": old["use"], "tune": old["tune"]})
+                                    if isinstance(presets, dict) else old)
             if look is not None:
                 ap = s["appearance"] = parse_look(look, s)
                 s["weight_display"] = {v: k for k, v in WFMT.items()}[ap["wfmt"]]

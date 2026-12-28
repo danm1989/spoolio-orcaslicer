@@ -66,7 +66,10 @@
     var v = dec(dec((ex || {}).orca_settings)), o = {};
     if (v && typeof v === "object") Object.keys(v).forEach(function (sc) {
       var m = v[sc], x = {};
-      if (m && typeof m === "object") Object.keys(m).forEach(function (k) { if (typeof m[k] === "string") x[k] = m[k]; });
+      if (m && typeof m === "object") Object.keys(m).forEach(function (k) {
+        var t = typeof m[k];
+        if (t === "string" || t === "number") x[k] = String(m[k]); else if (t === "boolean") x[k] = m[k] ? "1" : "0";
+      });
       if (Object.keys(x).length) o[sc] = x;
     });
     return o;
@@ -74,6 +77,8 @@
   var cp = function (o) { return JSON.parse(JSON.stringify(o || {})); };
   var ofs = function () { return !!(D && D.fs); };
   var ow = function () { return perSp() && og === "spool" ? "os" : "of"; };
+  var oid = function () { return ow() === "os" ? "spool:" + cur : "filament:" + S.fid; };
+  var has = function (k) { return ((D && D[k]) || []).indexOf(oid()) >= 0; };
   var SZRX = /^(?:(.*?)[\s@(]+)?(\d+\.\d+|\d+(?=\s*mm))\s*(?:mm)?\s*(?:nozzle)?\)?$/i;
   function opar(sc) {
     var s = String(sc).trim(), ps = (D && D.tune && D.tune.printers) || [], t = "";
@@ -237,6 +242,7 @@
     if (id === "sto") return (S.location || "No Location") + (S.dried ? " · Dried " + dfmt(S.dried).replace(/ \d{4}$/, "") : "");
     if (id === "tag") return S.tag ? "Tag " + S.tag.slice(0, 8) + "…" : "No Tag";
     if (id === "os") {
+      if (has("bad")) return "Can't Read";
       var on = 0, oo = S[ow()] || {}, st = oo["*"] || {};
       Object.keys(oo).forEach(function (sc) { on += Object.keys(oo[sc]).filter(function (k) { return k !== "enable_pressure_advance"; }).length; });
       var a = TKS().filter(function (t) { return st[t.key] != null; }).map(function (t) { return TS[t.k] + " " + st[t.key]; }).slice(0, 2);
@@ -363,7 +369,7 @@
   }
   function pMx() {
     var w = ow(), o = S[w], ps = (D && D.tune && D.tune.printers) || [];
-    if (D && D.tune && D.tune.legacy) return '<div class="xh">Calibrated Values</div><div class="note">Your tuning values are still in Spoolio\'s old tuning fields. Move them into OrcaSlicer Settings to edit them here. <a href="#" data-tm="open">Move Values</a></div><div class="sep"></div>';
+    if ((D && D.tune && D.tune.legacy) || has("held")) return '<div class="xh">Calibrated Values</div><div class="note">Your tuning values are still in Spoolio\'s old tuning fields. Move them into OrcaSlicer Settings to edit them here. <a href="#" data-tm="open">Move Values</a></div><div class="sep"></div>';
     if (mx.p !== "*" && ps.indexOf(mx.p) < 0) mx.p = "*";
     if (!mboth(mx.p)) mx.e = "";
     var t = TKS().filter(function (x) { return x.k === mx.k; })[0] || TKS()[0];
@@ -398,6 +404,8 @@
       h += '<label class="fl">Save Settings To</label><div class="seg">' + [["fil", S.name || "The Filament"], ["spool", "This Spool Only"]].map(function (x) { return '<button data-og="' + x[0] + '" class="' + (og === x[0] ? "on" : "") + '">' + esc(x[1]) + '</button>'; }).join("") + '</div>' +
         '<div class="note" style="margin:-4px 0 14px">' + (w === "os" ? "These override the filament's settings for this spool only." : "Shared by every spool of this filament.") + '</div>';
     }
+    if (has("bad")) return h + '<div class="tm-warn"><span>' + (w === "os" ? "Spoolio can't read the OrcaSlicer Settings field in Spoolman for this spool, so it won't change it. Fix the field in Spoolman, then open this again."
+      : "Spoolio can't read the OrcaSlicer Settings field in Spoolman for this filament, so it won't change it. Fix the field in Spoolman, then open this again.") + '</span></div>';
     var oth = function (sc) { return Object.keys(o[sc]).filter(function (k) { return !tkey(k) && !(k === "enable_pressure_advance" && "pressure_advance" in o[sc] && o[sc][k] === "1"); }).sort(); };
     var scs = oscs(o).filter(function (sc) { return oth(sc).length; }), n = scs.reduce(function (a, sc) { return a + oth(sc).length; }, 0);
     h += '<div class="seg osw">' + [["cal", "Calibrated Values"], ["set", "Other Settings" + (n ? " (" + n + ")" : "")]].map(function (x) { return '<button data-ov="' + x[0] + '" class="' + (osv === x[0] ? "on" : "") + '">' + x[1] + '</button>'; }).join("") + '</div>';
@@ -822,6 +830,7 @@
       if (steps()[step] && steps()[step][0] === "os") draw();
     } else if (m.type === "tune_done") {
       if (!m.ok) toast("Couldn't update Spoolman: " + esc(m.error || ""));
+      else if (m.left) toast('<b>✓</b> Saved ' + plural(m.n || 0, "value") + ' to Spoolman. Left unchanged, as Spoolio can\'t read them: <span translate="no">' + esc(m.left) + '</span>.');
       else toast(m.save ? '<b>✓</b> Saved ' + plural(m.n || 0, "value") + ' to Spoolman.' : "Won't ask again for these values.");
     }
   });

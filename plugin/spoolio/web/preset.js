@@ -56,8 +56,9 @@
     $("pm-s-sm").textContent = sm.charAt(0).toUpperCase() + sm.slice(1) + (c.extra_map ? " · extra fields" : "");
     $("pm-s-sy").textContent = !c.sync.on ? "Off" : [c.sync.auto ? "Save automatically" : "Ask after each slice", c.sync.scope === "all" ? "all printers" : "this printer only",
       { ask: "ask on conflicts", spoolman: "Spoolman priority", orca: "OrcaSlicer priority" }[c.sync.clash]].join(" · ");
-    var fl = (I && I.fs) || [], fn = fl.reduce(function (a, x) { return a + x.rows.length; }, 0);
-    $("pm-fsn").innerHTML = fn ? fn + " setting" + (fn === 1 ? "" : "s") + " stored for " + fl.length + (fl.length === 1 ? (fl[0].ent === "spool" ? " spool" : " filament") : (fl[0].ent === "spool" ? " spools" : " filaments")) + '. <a data-rv="open">Review Settings</a>' : "Nothing stored in Spoolman.";
+    var fl = (I && I.fs) || [], has = fl.filter(function (x) { return x.rows.length; }), fn = has.reduce(function (a, x) { return a + x.rows.length; }, 0);
+    var bad = fl.some(function (x) { return x.bad; });
+    $("pm-fsn").innerHTML = (bad ? '<b>Some settings in Spoolman can\'t be read.</b> ' + (fn ? '<br>' : '<a data-rv="open">Review Settings</a>') : "") + (fn ? fn + " setting" + (fn === 1 ? "" : "s") + " stored for " + has.length + (has.length === 1 ? (has[0].ent === "spool" ? " spool" : " filament") : (has[0].ent === "spool" ? " spools" : " filaments")) + '. <a data-rv="open">Review Settings</a>' : bad ? "" : "Nothing stored in Spoolman.");
     document.querySelectorAll("#pm-card .pm-sec").forEach(function (x) {
       var o = OPEN.indexOf(x.dataset.s) >= 0 && !(x.dataset.s === "sy" && !c.sync.on);
       x.classList.toggle("open", o); x.querySelector(".pm-sh").setAttribute("aria-expanded", o ? "true" : "false");
@@ -170,10 +171,11 @@
         f.rows.forEach(function (r) { (g[r.sc] = g[r.sc] || []).push(r); });
         Object.keys(g).forEach(function (sc) {
           h += '<div class="grp">' + (sc === "*" ? "All Printers" : esc(sc) + " Only") + '</div><table>' + g[sc].map(function (r) {
-            return '<tr><td>' + esc(r.label) + (r.own ? '<span title="Advanced Tuning sets this value, so this one is not used." style="margin-left:8px;padding:1px 7px;border-radius:9px;font-size:10.5px;font-weight:600;color:#e0a030;background:rgba(224,160,48,.14);cursor:help">Tuning Priority</span>' : "") + '<code>' + esc(r.k) + '</code></td><td class="v">' + esc(r.v) + '</td><td class="x" title="Remove" data-rm="' + i + '" data-sc="' + esc(sc) + '" data-k="' + esc(r.k) + '">&#x2715;</td></tr>';
+            return '<tr><td>' + esc(r.label) + (r.own ? '<span title="Advanced Tuning sets this value, so this one is not used." style="margin-left:8px;padding:1px 7px;border-radius:9px;font-size:10.5px;font-weight:600;color:#e0a030;background:rgba(224,160,48,.14);cursor:help">Tuning Priority</span>' : "") + '<code>' + esc(r.k) + '</code></td><td class="v">' + esc(r.v) + '</td>' + (f.bad ? "" : '<td class="x" title="Remove" data-rm="' + i + '" data-sc="' + esc(sc) + '" data-k="' + esc(r.k) + '">&#x2715;</td>') + '</tr>';
           }).join("") + '</table>';
         });
-        return '<div class="fp' + (on ? " open" : "") + '"><div class="fh" data-fp="' + esc(key) + '" role="button" tabindex="0" aria-expanded="' + !!on + '"><span class="ch">&#9656;</span><span class="d" style="background:#' + esc(f.c || "555555") + '"></span><span class="nm">' + esc(f.name) + '</span><span class="n">' + f.rows.length + (f.rows.length === 1 ? " setting" : " settings") + '</span><a data-rm="' + i + '">Reset All to Base</a></div><div class="fb">' + h + '</div></div>';
+        return '<div class="fp' + (on ? " open" : "") + '"><div class="fh" data-fp="' + esc(key) + '" role="button" tabindex="0" aria-expanded="' + !!on + '"><span class="ch">&#9656;</span><span class="d" style="background:#' + esc(f.c || "555555") + '"></span><span class="nm">' + esc(f.name) + '</span><span class="n">' + (f.bad ? "Can't Read" : f.rows.length + (f.rows.length === 1 ? " setting" : " settings")) + '</span>' + (f.bad ? "" : '<a data-rm="' + i + '">Reset All to Base</a>') + '</div><div class="fb">' +
+          (f.bad ? '<div class="tm-warn"><span>Spoolio can\'t read all of this field, so it won\'t change it. Fix the OrcaSlicer Settings field in Spoolman.</span></div>' : "") + h + '</div></div>';
       }).join("") + '<div class="bar"><button type="button" data-rv="close">Done</button></div></div>';
     RV.hidden = false;
   }

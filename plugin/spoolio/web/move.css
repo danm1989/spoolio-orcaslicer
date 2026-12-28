@@ -7,6 +7,7 @@
   .tm-warn, #tm .ok { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; padding: 10px 12px; border-radius: 8px; font-size: 12px; line-height: 1.45; }
   .tm-warn { border: 1px solid rgba(210, 153, 34, 0.45); background: rgba(210, 153, 34, 0.14); color: #e0a030; }
   .tm-warn a { color: inherit; font-weight: 700; }
+  .tm-warn ul { margin: 6px 0; padding-left: 18px; font-weight: 700; }
   #tm .ok { border: 1px solid color-mix(in srgb, var(--orca-accent) 50%, transparent); background: color-mix(in srgb, var(--orca-accent) 12%, transparent); }
   .tm-warn svg, #tm .ok svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   #tm .ok svg { stroke: var(--orca-accent); stroke-width: 2.4; }

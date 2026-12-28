@@ -126,6 +126,7 @@ def parse_presets(value: object) -> dict:
                      "scope": "all" if sy.get("scope") == "all" else "printer",
                      "clash": sy.get("clash") if sy.get("clash") in ("spoolman", "orca") else "ask"},
             "tune": {"on": parse_flag(tn.get("on"), default=False), "moved": parse_flag(tn.get("moved"), default=False),
+                     "held": [str(x)[:24] for x in tn["held"][:500]] if isinstance(tn.get("held"), list) else [],
                      "keys": {t[0]: parse_flag(tnk.get(t[0]), default=False) for t in TUNE}}}
 
 
@@ -811,7 +812,7 @@ def _psync_once(spools: list | None, force: bool) -> bool:
 def presets_info(want: object = None) -> dict:
     """What the OrcaSlicer Presets card shows, for the saved or the unsaved settings."""
     saved = parse_presets(cfg().get("presets"))
-    c = parse_presets({**want, "use": saved["use"]}) if isinstance(want, dict) else saved
+    c = parse_presets({**want, "use": saved["use"], "tune": saved["tune"]}) if isinstance(want, dict) else saved
     out = {"type": "presets_info", "cfg": c, "saved_name": saved["name"], "old": "", "miss": [],
            "api": False, "printers": [], "groups": [], "materials": [],
            "status": dict(_pst), "sample": None, "skipped": [], "skip_msg": "", "fs": fs_list(c["per"])}

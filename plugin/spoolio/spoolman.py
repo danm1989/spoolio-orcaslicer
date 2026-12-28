@@ -209,6 +209,9 @@ def editor_data() -> dict:
         log.warning("Spool card data failed: %s", exc)
         return {"ok": False, "error": _sm_err(exc)}
     code = spoolman_currency(cfg()["spoolman_url"])
+    bad = [f"{ent}:{x.get('id')}" for ent, xs in (("filament", fils), ("spool", _spool_cache["spools"]))
+           for x in xs if isinstance(x, dict) and not _os_read(x.get("extra"))[1]]
+    c = parse_presets(cfg().get("presets"))
     out = []
     for f in sorted(fields, key=lambda x: (x.get("order") or 0, x.get("name") or "")):
         if isinstance(f, dict) and f.get("key") and f.get("field_type") in FIELD_TYPES \
@@ -219,7 +222,8 @@ def editor_data() -> dict:
     return {"ok": True, "fields": out, "cur": CUR_SIGNS.get(code, code),
             "vendors": sorted({v.get("name") for v in vendors if isinstance(v, dict) and v.get("name")}, key=str.lower),
             "filaments": [_fil(f) for f in fils if isinstance(f, dict) and not f.get("archived")], **_use_data(),
-            "fsn": FS_NAMES, "sets": SETS}
+            "fsn": FS_NAMES, "sets": SETS,
+            "bad": bad, "held": c["tune"]["held"] if c["tune"]["moved"] else []}
 
 
 def _use_data() -> dict:
@@ -459,5 +463,5 @@ def _fields(ent: str, want: dict) -> None:
 from .bambu_cloud import get_bambu_spools
 from .presets import _snap, parse_presets, presets_sync
 from .printers import printers_cfg
-from .sync_all import DRY_AT, DRY_EVERY, FS_NAMES, OS_KEY, _fs_write, _os
+from .sync_all import DRY_AT, DRY_EVERY, FS_NAMES, OS_KEY, _fs_write, _os, _os_read
 from .tuning import _tleg
