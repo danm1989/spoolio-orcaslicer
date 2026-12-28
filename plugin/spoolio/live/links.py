@@ -10,21 +10,31 @@ from ..core import AuthError, log, source
 
 
 def _local_run(pid: str, link: dict, stop: threading.Event) -> None:
-    fails = 0
+    fails, worked = 0, False
     while _live_active() and not stop.is_set():
         _live["links"][pid] = "connecting"
         start = time.monotonic()
+        with _live_lock:
+            if pid in _live["printers"]:
+                _live["printers"][pid]["fresh"] = True
+                # A new connection is told the printer's state afresh.
+                _live["printers"][pid].pop("resume", None)
         try:
             NET_SESSIONS.get(link.get("type"), _local_session)(pid, link, stop)
         except AuthError:
+            # A code that has worked may be refused while the printer restarts.
+            worked = worked or _live["links"].get(pid) == "live"
             _live["links"][pid] = "auth"
             log.warning("A printer refused the access code or API key")
-            return
+            if not worked:
+                return
+            stop.wait(LIVE_AUTH)
         except TopicError:
             _live["links"][pid] = "serial"
             log.warning("A printer refused the status topic")
             return
         except Exception as exc:
+            worked = worked or _live["links"].get(pid) == "live"
             fails = 0 if time.monotonic() - start > LIVE_DEAD else fails + 1
             _live["links"][pid] = "unreachable" if fails else "connecting"
             log.warning("Live link to a printer stopped: %s", exc)
@@ -53,6 +63,8 @@ def _local_sync() -> bool:
                 _live["links"].pop(pid, None)
                 with _live_lock:
                     _live["printers"].pop(pid, None)
+        # Set before the threads start, as each one stops at once when nothing keeps it.
+        _live["keep"] = bool(wanted) and tracking() and source() == "spoolman"
         for pid, link in wanted.items():
             entry = _local.get(pid)
             if entry and (entry["thread"].is_alive() or _live["links"].get(pid) in ("auth", "serial")):
@@ -61,7 +73,6 @@ def _local_sync() -> bool:
             thread = threading.Thread(target=_local_run, args=(pid, link, stop), daemon=True)
             _local[pid] = {"link": link, "stop": stop, "thread": thread}
             thread.start()
-        _live["keep"] = bool(wanted) and tracking() and source() == "spoolman"
         return bool(wanted)
 
 
@@ -88,7 +99,16 @@ def printer_test(data: dict) -> dict:
 from ..printers import KEYLESS, NET, printer_by_id, printers_cfg
 from ..usage import tracking
 from .bambu import _code_key, _local_session, live_snapshot, read_codes
-from .common import LIVE_DEAD, LIVE_RETRY, TopicError, _live, _live_active, _live_lock, _local
+from .common import (
+    LIVE_AUTH,
+    LIVE_DEAD,
+    LIVE_RETRY,
+    TopicError,
+    _live,
+    _live_active,
+    _live_lock,
+    _local,
+)
 from .creality import cr_session, cr_test
 from .flashforge import ff_session, ff_test
 from .moonraker import mr_session, mr_test

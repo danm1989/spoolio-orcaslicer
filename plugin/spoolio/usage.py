@@ -30,6 +30,7 @@ from .core import (
 USAGE_FILE = DATA_DIR / "usage.json"
 USAGE_MODES = ("ask", "auto", "off")
 USAGE_PRINTS = 5
+USAGE_WAITING = 20
 PLAN_SECS = 2 * 86400
 # A send with no answer may still be applied late, so it isn't repeated sooner than this.
 RESEND_WAIT = 60
@@ -174,6 +175,9 @@ def _note_tray(dev_id: str, state: dict) -> list[tuple]:
     run, p = state.get("run"), state.get("prog") or {}
     gcode = str(p.get("gcode_state") or "").upper()
     if not run or gcode not in ("RUNNING", "PAUSE"):
+        return []
+    # Just reconnected, the saved run may be an earlier print than the one on screen.
+    if state.get("fresh") and not same_job(run["job"], job_ident(state.get("job") or {})):
         return []
     now = {tr["key"]: tr for tr in _loaded(state)}
     swapped = [tr["key"] for tr in run["trays"] if tr.get("key") in now and tr["key"] not in run.get("swapped", [])
@@ -324,8 +328,34 @@ def same_job(a: dict | None, b: dict | None) -> bool:
     return all(a[k] == b[k] for k in known)
 
 
+def _job_no(job_id: str | None) -> int:
+    """Klipper numbers its jobs in hex, so a later print has a higher one."""
+    try:
+        return int(job_id or "", 16)
+    except ValueError:
+        return 0
+
+
 def _ended(run: dict, printer: str, result: str, pct: int) -> dict:
     return {**run, "printer": printer, "result": result, "pct": 100 if result == "finished" else pct}
+
+
+def usage_heard(state: dict) -> None:
+    """Notes that the printer spoke; after a long silence anything may have happened."""
+    now = time.time()
+    if now - state.get("heard", now) > LIVE_AWAY:
+        state["fresh"] = state["away"] = True
+    state["heard"] = now
+
+
+def usage_forget() -> None:
+    """Drops what was being followed, so prints made while not tracking aren't picked up later."""
+    _store(lambda d: (d["last"].clear(), d["active"].clear()))
+    with _live_lock:
+        for state in _live["printers"].values():
+            state["run"] = state["last"] = None
+            # Bambu may not repeat its state for hours, so what it last said is taken up again.
+            state["fresh"] = state["away"] = state["resume"] = True
 
 
 def usage_track(dev_id: str, state: dict, has_state: bool) -> list[tuple]:
@@ -345,44 +375,72 @@ def usage_track(dev_id: str, state: dict, has_state: bool) -> list[tuple]:
         state["fresh"] = True
         state["run"] = store["active"].get(dev_id)
         state["last"] = store["last"].get(dev_id)
-        if state["run"] and not state["run"].get("file"):
-            events.append(("fetch", dev_id, state["run"]))
+        state["away"] = True
+    usage_heard(state)
+    has_state = state.pop("resume", False) or has_state
     fresh = has_state and state.pop("fresh", False)
+    # A short drop leaves little unseen; a long one, such as sleep, can hide anything.
+    away = fresh and state.pop("away", False)
     pct = max(0, min(100, _int(job.get("mc_percent"), 0)))
     ident = job_ident(job)
     run = state.get("run")
-    if fresh and run and not same_job(run["job"], ident):
+    past = state.get("past") or {}
+    if fresh:
+        # Prints the printer's own history shows that were never seen here.
+        since = max(_job_no((state.get("last") or {}).get("task_id")), _job_no(run["job"]["task_id"]) if run else 0)
+        unseen = [{"job": job_ident({"task_id": jid, "gcode_file": file, "subtask_name": Path(file).stem}),
+                   "printer": state["name"], "result": result, "pct": done}
+                  for jid, (result, done, file) in sorted(past.items(), key=lambda j: _job_no(j[0]))
+                  if 0 < since < _job_no(jid) and jid != ident["task_id"]
+                  and not (run and jid == run["job"]["task_id"])]
+        if unseen:
+            events.append(("history", dev_id, unseen))
+    if fresh and run and (not same_job(run["job"], ident)
+                          # The same file again: progress never goes back within one print.
+                          or run.get("go", True) and gcode in ("PREPARE", "RUNNING") and pct + 5 < run["pct"]):
         # The tracked print ended while the link was down and another one has run since.
-        events.append(("end", dev_id, _ended(run, state["name"], "unknown", run["pct"])))
+        result, done = (past.get(run["job"]["task_id"]) or ("unknown", run["pct"]))[:2]
+        events.append(("end", dev_id, _ended(run, state["name"], result, done)))
         state["run"] = run = None
-    elif fresh and run and not run.get("gap"):
+    elif fresh and run:
         # The link was down or OrcaSlicer was closed, so trays may have fed unseen.
-        run["gap"] = True
-        events.append(("save", dev_id, dict(run)))
+        if not run.get("gap"):
+            run["gap"] = True
+            events.append(("save", dev_id, dict(run)))
+        if not run.get("file"):
+            events.append(("fetch", dev_id, run))
     if run is None:
         if fresh and gcode in ("FINISH", "FAILED") and state.get("last") and not same_job(state["last"], ident):
             events.append(("missed", dev_id, {"job": ident, "printer": state["name"],
                                               "result": "finished" if gcode == "FINISH" else "cancelled",
-                                              "pct": pct, "link": state["link"]}))
+                                              "pct": pct}))
         if gcode in ("IDLE", "FINISH", "FAILED"):
             state["idle_seen"] = True
-        elif gcode in ("PREPARE", "RUNNING") and (state.get("idle_seen") or pct <= 2 or fresh):
-            new = state.get("idle_seen") or pct <= 2
-            plan = _plan_for(ident) if new else None
+        elif gcode in LIVE_STATES and (state.get("idle_seen") or pct <= 2 or fresh):
+            # Idle seen before a long absence doesn't mean this print is only now starting.
+            new = pct <= 2 or bool(state.get("idle_seen")) and not away
+            plan = _plan_for(ident) if new or state.get("idle_seen") else None
+            # A reconnect lands mid-print, so the progress it reports is already this print's.
+            go = not new or fresh and gcode != "PREPARE" and pct > 2
             state["run"] = {"id": f"{dev_id}-{int(time.time())}", "plan": plan, "file": None, "job": ident,
                             "name": str(job.get("subtask_name") or job.get("gcode_file") or "Print")[:80],
-                            "trays": _loaded(state), "pct": 0 if new else pct, "go": not new, "late": not new,
+                            "trays": _loaded(state), "pct": pct if go else 0, "go": go, "late": not new,
                             "net": state.get("kind") == "net"}
             state["idle_seen"] = False
             events.append(("start", dev_id, dict(state["run"])))
-        if not same_job(state.get("last"), ident) and (ident["name"] or ident["file"]):
+        # A printer first seen idle gets a blank entry, so its next unseen print still counts as new.
+        if not same_job(state.get("last"), ident) and (ident["name"] or ident["file"] or not state.get("last")):
+            if not state.get("last") and gcode == "IDLE" and past:
+                # Where the printer's history stands now, so later jobs count as unseen.
+                ident = dict(ident, task_id=max(past, key=_job_no))
             state["last"] = ident
             events.append(("last", dev_id, ident))
         return events
     was = go = run.get("go", True)
     if gcode in LIVE_STATES:
         # Progress only counts once the first layer prints; before that the printer may still show the last job's.
-        if not go and gcode == "RUNNING" and _int((state.get("prog") or {}).get("layer_num"), 1) >= 1:
+        printing = gcode == "RUNNING" or gcode == "PAUSE" and run.get("gap")
+        if not go and printing and _int((state.get("prog") or {}).get("layer_num"), 1) >= 1:
             run["go"] = go = True
         step = go != was or go and pct // 5 != run["pct"] // 5 or run["job"] != ident
         if go:
@@ -401,29 +459,50 @@ def usage_track(dev_id: str, state: dict, has_state: bool) -> list[tuple]:
         return events
     state["run"] = None
     state["idle_seen"] = True
-    state["last"] = ident if ident["name"] or ident["file"] else state.get("last")
+    state["last"] = ident if ident["name"] or ident["file"] else run["job"]
     result = "finished" if gcode == "FINISH" else "cancelled"
-    events.append(("end", dev_id, _ended(run, state["name"], result, max(run["pct"], pct) if go else 0)))
+    done = max(run["pct"], pct) if go else 0
+    if gcode == "IDLE":
+        # Back at idle after an absence, it may have finished and been cleared.
+        known = past.get(run["job"]["task_id"])
+        if known or away:
+            result, done = known[:2] if known else ("unknown", run["pct"])
+    elif gcode == "FAILED" and fresh and not go and pct and _int((state.get("prog") or {}).get("layer_num"), 1) >= 1:
+        # It got past the first layer while unseen.
+        done, run["late"] = pct, True
+    events.append(("end", dev_id, _ended(run, state["name"], result, done)))
     return events
 
 
 def _missed(dev_id: str, info: dict) -> None:
     ident = info["job"]
-    run_id = f"{dev_id}-" + re.sub(r"[^A-Za-z0-9]", "", "-".join(ident.values()))[:60]
-    with _usage_lock:
-        if run_id in usage_load()["done"]:
-            return
-    items = _try_fetch(dev_id, ident)
-    if not items:
-        log.info("A print ended while Spoolio was away and its job file couldn't be read")
-        return
+    known = any(ident[k] not in ("", "0") for k in JOB_KEYS)
+    run_id = f"{dev_id}-" + re.sub(r"[^A-Za-z0-9]", "", "-".join(ident.values()))[:60] \
+        + ("" if known else f"-{int(time.time())}")
     with _live_lock:
         state = _live["printers"].get(dev_id)
         trays = _loaded(state) if state else []
-    run = {"id": run_id, "plan": None, "file": items, "job": ident, "trays": trays, "late": True,
+    run = {"id": run_id, "plan": None, "file": None, "job": ident, "trays": trays, "late": True,
            "net": bool(state and state.get("kind") == "net"),
            "name": (ident["name"] or ident["file"] or "Print")[:80], "pct": info["pct"]}
     usage_finish(_ended(run, info["printer"], info["result"], info["pct"]), dev_id)
+
+
+def _history(dev_id: str, unseen: list) -> None:
+    # One at a time, so they are listed in the order they ran.
+    for info in unseen:
+        _missed(dev_id, info)
+    # Listed now, so the printer's mark moves past them.
+    newest = unseen[-1]["job"]
+
+    def newer(last):
+        return _job_no(newest["task_id"]) > _job_no((last or {}).get("task_id"))
+
+    _store(lambda d: d["last"].__setitem__(dev_id, newest) if newer(d["last"].get(dev_id)) else None)
+    with _live_lock:
+        state = _live["printers"].get(dev_id)
+        if state and newer(state.get("last")):
+            state["last"] = newest
 
 
 def _end(dev_id: str, run: dict) -> None:
@@ -449,6 +528,8 @@ def usage_event(kind: str, dev_id: str, data: dict) -> None:
         _bg(_end, dev_id, data)
     elif kind == "missed":
         _bg(_missed, dev_id, data)
+    elif kind == "history":
+        _bg(_history, dev_id, data)
 
 
 def _spool_label(spool: dict) -> str:
@@ -465,25 +546,33 @@ def usage_finish(run: dict, dev_id: str = "") -> None:
     items = run.get("file") or (_try_fetch(dev_id, run["job"]) if dev_id and run.get("job") else None)
     src = "file" if items else "slice"
     items = items or run.get("plan")
+    share = run["pct"] / 100 if run["result"] == "cancelled" else 1.0
+    fed: dict = {}
     if not items:
-        log.info("A print ended but its filament use is unknown")
-        return
+        if not share:
+            return
+        # List what fed the print and leave the grams to the user.
+        src = "none"
+        keyed = {tr["key"]: tr for tr in run.get("trays") or [] if "key" in tr}
+        seen = [keyed[k] for k in run.get("used") or [] if k in keyed]
+        fed = dict(enumerate(seen or (list(keyed.values()) if len(keyed) == 1 else [None]), 1))
+        items = [{"n": n, "grams": 0.0, "preset": "", "colour": _hex6((tr or {}).get("tray_color")),
+                  "material": str((tr or {}).get("tray_type") or "")} for n, tr in fed.items()]
     if src == "slice" and run.get("job"):
         _plan_used(items, run["job"])
     url = cfg()["spoolman_url"]
     spools = (plate_spools(url) if url else None) or []
     by_id = {sp.get("id"): sp for sp in spools}
-    share = run["pct"] / 100 if run["result"] == "cancelled" else 1.0
     rows = []
     matched = set()
-    sure = {} if run.get("net") else sure_trays(run, [i for i in items if round(i["grams"] * share, 1) > 0])
+    sure = {} if run.get("net") or fed else sure_trays(run, [i for i in items if round(i["grams"] * share, 1) > 0])
     for item in items:
-        tray = sure.get(item["n"]) or run_tray(run, item, len(items))
+        tray = fed[item["n"]] if fed else sure.get(item["n"]) or run_tray(run, item, len(items))
         if tray:
             matched.add(tray.get("key"))
         spool = match_spool(tray, spools)
         grams = round(item["grams"] * share, 1)
-        if grams <= 0:
+        if grams <= 0 and not fed:
             continue
         ff = bool(tray) and "ff" in tray
         how = "tool" if ff else "cfs" if tray and "cfs" in tray else \
@@ -501,11 +590,11 @@ def usage_finish(run: dict, dev_id: str = "") -> None:
                                           if k in tray}}
         if tray and tray.get("key") in run.get("swapped", []):
             row["error"] = "The spool in this slot changed during the print, so check it"
-        elif not sure and _shared(run, item, items):
+        elif not sure and not fed and _shared(run, item, items):
             row["error"] = "Two slots fed this filament, so check the spool"
         rows.append(row)
     # A tray fed the print but no filament was matched to it, so another match may be wrong.
-    if not sure and set(run.get("used") or []) - matched:
+    if not sure and not fed and set(run.get("used") or []) - matched:
         for row in rows:
             row["error"] = row["error"] or "Another slot also fed this print, so check the spools"
     # Nothing seen feeding across a gap means the tray could have been any of them.
@@ -514,7 +603,7 @@ def usage_finish(run: dict, dev_id: str = "") -> None:
     # Booked without asking only with grams from the printer's own job file and one reading of which tray fed what.
     auto = bool(sure) and usage_mode() == "auto" and run["result"] == "finished" and src == "file" \
         and not (late or run.get("net"))
-    if not sure and run["result"] == "finished" and not run.get("net"):
+    if not sure and not fed and run["result"] == "finished" and not run.get("net"):
         for row in rows:
             row["error"] = row["error"] or "Spoolio couldn't tell which tray fed this print, so check the spools"
     with _live_lock:
@@ -526,7 +615,7 @@ def usage_finish(run: dict, dev_id: str = "") -> None:
     nb = stats_only()
     with _usage_lock:
         data = usage_load()
-        if run["id"] in data["done"]:
+        if run["id"] in data["done"] or any(e.get("id") == run["id"] for e in data["prints"]):
             return
         data["done"] = [run["id"]] + data["done"][:USAGE_DONE - 1]
         if nb:
@@ -536,11 +625,13 @@ def usage_finish(run: dict, dev_id: str = "") -> None:
                 log.info("A print ended (%s, %d%%): recorded in Stats only", run["result"], run["pct"])
             return
         if rows:
-            prints = [entry] + [e for e in data["prints"] if e.get("id") != entry["id"]]
-            data["prints"] = prints[:USAGE_PRINTS]
+            prints = [entry] + data["prints"]
+            keep = [i < USAGE_PRINTS or i < USAGE_WAITING and e.get("state") == "pending"
+                    for i, e in enumerate(prints)]
+            data["prints"] = [e for e, k in zip(prints, keep) if k]
             # Unbooked prints that drop off go to Stats as Not Booked.
-            for e in prints[USAGE_PRINTS:]:
-                if e.get("state") == "pending" and e.get("rows") and \
+            for e, k in zip(prints, keep):
+                if not k and e.get("state") == "pending" and e.get("rows") and \
                         not any(r.get("state") == "booked" for r in e["rows"]):
                     _note_history(dict(e, nb=True), by_id)
         usage_save(data)
@@ -548,7 +639,7 @@ def usage_finish(run: dict, dev_id: str = "") -> None:
         log.info("A print ended (%s, %d%%): no filament used, nothing to book", run["result"], run["pct"])
         return
     log.info("A print ended (%s, %d%%, grams from the %s): %d slots to book", run["result"], run["pct"],
-             "job file" if src == "file" else "last slice", len(rows))
+             {"file": "job file", "slice": "last slice", "none": "user"}[src], len(rows))
     if auto:
         usage_book(entry["id"], None)
 
@@ -768,7 +859,8 @@ def usage_book(entry_id: str, chosen: list | None, retry: bool = False) -> None:
                 done[slot] = {"state": "error", "error": UNCONFIRMED, "try": sent}
                 continue
             grams = _grams(pick, row)
-            if grams == 0 and "grams" in pick:
+            # A box left empty on a print with no known grams is not a 0.
+            if grams == 0 and "grams" in pick and row["grams"]:
                 done[slot] = {"state": "skipped", "error": "", "try": None}
                 continue
             spool = row["spool"]
@@ -900,6 +992,8 @@ def usage_action(data: dict) -> dict:
     if kind == "usage_mode":
         mode = data.get("mode") if data.get("mode") in USAGE_MODES else "ask"
         cfg_edit(lambda s: s.update(book_usage=mode, **({"stats_when_off": data["stats"] is True} if "stats" in data else {})))
+        if not tracking():
+            usage_forget()
         _local_sync()
     elif kind == "usage_book":
         usage_book(str(data.get("run") or ""), data.get("rows"))
@@ -912,7 +1006,7 @@ def usage_action(data: dict) -> dict:
 
 from .jobfile import _job_fetch, _store, _try_fetch, parse_waste
 from .live.bambu import _where, tray_key
-from .live.common import LIVE_STATES, _live, _live_lock
+from .live.common import LIVE_AWAY, LIVE_STATES, _live, _live_lock
 from .live.creality import cfs_name
 from .live.links import _local_sync
 from .live.moonraker import _mr_loaded

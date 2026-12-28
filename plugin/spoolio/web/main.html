@@ -791,7 +791,8 @@
     function usageRow(e, r) {
       const edit = (usageEdits[e.id] || {})[r.slot] || {};
       // A slot left out stays left out until the user types grams for it.
-      const grams = edit.grams !== undefined ? edit.grams : r.state === "skipped" ? 0 : r.grams;
+      // Unknown grams start as an empty box, not a 0.
+      const grams = edit.grams !== undefined ? edit.grams : r.state === "skipped" ? 0 : r.grams || (e.src === "none" ? "" : 0);
       const colour = r.colour ? "#" + String(r.colour).replace(/^#/, "") : "#888";
       let who;
       if (r.state === "booked") {
@@ -847,6 +848,7 @@
         }).join("");
       const note = !open ? "" :
         p.tracked ? "Moonraker is linked to Spoolman and may have booked this print already. Check Spoolman before booking it here." :
+        p.src === "none" ? "Spoolio couldn't read how much filament this print used, so type the grams before booking." :
         p.late ? "Spoolio lost contact with the printer during this print, so check the grams before booking." :
         p.src === "slice" ? "Grams come from your last slice, so check them before booking." :
         p.result === "finished" ? "" : "The print did not finish, so the grams are an estimate from its progress. Set a slot to 0 g to leave it out, or Skip to book nothing.";
@@ -899,7 +901,7 @@
       const note = usage.mode === "off" ? '<div class="dnt-note">' + (usage.stats ? 'Prints are still recorded in Stats. Your spools in Spoolman are not changed.' :
         'Prints are not booked or recorded in Stats.') + '</div>' : "";
       const chip = usage.mode === "off" ? '<span class="u-chip' + (usage.stats ? '' : ' warn') + '">' + (usage.stats ? 'Stats Only' : 'Not Tracking') + '</span>' : "";
-      const list = usage.prints.slice(0, 5);
+      const list = usage.prints.filter(function (p, i) { return i < 5 || p.state === "pending"; });
       const todo = list.filter(function (p) { return p.state === "pending"; }).length;
       const head = list.length ? '<div class="rb-h" data-usage="toggle"><span class="arrow">' + (rbOpen ? "▾" : "▸") + '</span><b>Recent Bookings</b>' +
         '<span class="sub">Last ' + list.length + (list.length === 1 ? ' Print' : ' Prints') + '</span>' +

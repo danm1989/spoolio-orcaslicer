@@ -101,6 +101,7 @@ def live_apply(dev_id: str, name: str, doc: object, link: str = "") -> None:
     with _live_lock:
         state = _live["printers"].setdefault(dev_id, {"name": name, "units": {}, "ext": {}, "time": 0.0, "link": link})
         state["time"] = time.time()
+        usage_heard(state)
         ams = report.get("ams")
         for unit in (ams.get("ams") if isinstance(ams, dict) else None) or []:
             if not isinstance(unit, dict) or _int(unit.get("id")) < 0:
@@ -145,6 +146,7 @@ def live_apply(dev_id: str, name: str, doc: object, link: str = "") -> None:
             prog["key"] = key
             log.info("Active tray: %s (tray_now %s, extruder %s, snow %s)", key, prog.get("tray_now"),
                      prog.get("ex_now"), prog.get("snow"))
+        state.setdefault("job", {}).update(job)
         events = _note_tray(dev_id, state)
         if "gcode_state" in report:
             gs = str(report["gcode_state"]).upper()
@@ -154,7 +156,6 @@ def live_apply(dev_id: str, name: str, doc: object, link: str = "") -> None:
             else:
                 prog.pop("end", None)
         if job:
-            state.setdefault("job", {}).update(job)
             events += usage_track(dev_id, state, "gcode_state" in report)
     for event in events:
         usage_event(*event)
@@ -399,7 +400,7 @@ def _where(unit_id: int, slot: int) -> str:
 
 
 from ..printers import printers_cfg
-from ..usage import JOB_KEYS, _note_tray, usage_event, usage_track
+from ..usage import JOB_KEYS, _note_tray, usage_event, usage_heard, usage_track
 from .common import (
     LIVE_DEAD,
     LIVE_JUMP,

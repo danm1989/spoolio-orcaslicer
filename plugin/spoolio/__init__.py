@@ -48,6 +48,8 @@ class SpoolioPlugin(orca.base):
                 orca.request_permissions(network=hosts)
         except Exception:
             log.exception("Couldn't ask OrcaSlicer for network access")
+        # Printers are followed from the start, not only once the tab is opened or a plate sliced.
+        _bg(_local_sync)
         orca.register_capability(SpoolioPage)
         if _SLICING:
             orca.register_capability(SpoolioSliceSync)
@@ -76,6 +78,7 @@ def net_hosts() -> list[str]:
 # The modules import each other, so each takes its siblings at the end of the file.
 from .bambu_cloud import AUTH_FILE, BAMBU_HOSTS, read_auth
 from .live.common import mr_base
+from .live.links import _local_sync
 from .page import SpoolioPage
 from .plate import _plate, clear_plate, parse_usage, plate_slots, read_tail, run_check, run_heads
 from .printers import parse_printers

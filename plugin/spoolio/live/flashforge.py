@@ -67,14 +67,14 @@ def ff_state(d: dict, last: str) -> str:
     if st in FF_PAUSE:
         return "PAUSE"
     if st in FF_PREP:
-        return last if last in LIVE_STATES else "IDLE"
+        return last if last in LIVE_STATES else "IDLE" if last else ""
     if st == "completed":
         return "FINISH"
     if st in FF_STOP:
         return "FAILED"
     if st == "error":
         # A filament run-out can be fixed and the print resumed.
-        return "PAUSE" if last in LIVE_STATES else last if last in ("FINISH", "FAILED") else "IDLE"
+        return "PAUSE" if last in LIVE_STATES else last if last in ("FINISH", "FAILED", "IDLE") else ""
     # Back to ready with no "completed" in between means it was stopped.
     return "FAILED" if last in LIVE_STATES else last if last in ("FINISH", "FAILED") else "IDLE"
 
@@ -84,7 +84,10 @@ def ff_name(file: str) -> str:
 
 
 def ff_apply(pid: str, link: dict, d: dict, run: dict) -> None:
-    gs = ff_state(d, run.get("gs", "IDLE"))
+    gs = ff_state(d, run.get("gs", ""))
+    if not gs:
+        # Just connected to a printer that could be mid-print: wait until it says.
+        return
     run["gs"] = gs
     live = gs in LIVE_STATES
     file = str(d.get("printFileName") or "") if gs != "IDLE" else ""

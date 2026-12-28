@@ -17,6 +17,9 @@ LIVE_PING = 15.0
 LIVE_DEAD = 35.0
 LIVE_JUMP = 10.0
 LIVE_RETRY = (2.0, 5.0, 15.0)
+# A printer unheard from this long may have finished, cleared or started a print.
+LIVE_AWAY = 60.0
+LIVE_AUTH = 60.0
 _live: dict = {"seen": 0.0, "printers": {}, "links": {}, "keep": False}
 _local: dict = {}
 _live_lock = threading.Lock()
@@ -66,12 +69,13 @@ def mr_base(host: str) -> str:
 def net_put(pid: str, link: dict, gs: str, pct: int, name: str, file: str, left: float | None, job: str,
             gates: list | None = None, active: int | None = None, books: bool = False, layer=None, layers=None,
             tool: int = -1, gate: int = -1, stage: str | None = None, xmap: list | None = None,
-            cfs: list | None = None) -> None:
+            cfs: list | None = None, past: dict | None = None) -> None:
     """Merge one status from a non-Bambu printer into the live state."""
     with _live_lock:
         state = _live["printers"].setdefault(pid, {"name": link["name"], "units": {}, "ext": {}, "time": 0.0,
                                                   "link": pid, "kind": "net"})
-        state.update(time=time.time(), gates=gates, active=active, books=books, xmap=xmap, cfs=cfs)
+        state.update(time=time.time(), gates=gates, active=active, books=books, xmap=xmap, cfs=cfs,
+                     past=past or {})
         prog = state.setdefault("prog", {})
         was = prog.get("gcode_state")
         if gs != was:

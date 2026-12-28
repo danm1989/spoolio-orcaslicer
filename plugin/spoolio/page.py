@@ -678,6 +678,8 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
                        progress=None, columns=None, stats=None, look=None, presets=None):
         settings = {}
 
+        switched = parse_source(src) != source()
+
         def put(s):
             s["spool_source"] = parse_source(src)
             if s["spool_source"] == "spoolman":
@@ -704,6 +706,8 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
             settings.update(s)
 
         if cfg_edit(put):
+            if switched:
+                usage_forget()
             log.info("Settings saved (url=%s, low stock=%s g, filament check=%s, margin=%s%%)",
                      url, settings["low_stock_grams"], settings["plate_check"],
                      settings["plate_margin_percent"])
@@ -870,4 +874,4 @@ from .spoolman import (
 from .stats import cur_sign, spool_stats, stats_data
 from .sync_all import fs_apply, fs_check, fs_remove, fs_scan
 from .tuning import tm_apply, tm_delete, tm_state, tune_apply, tune_items, tune_orca
-from .usage import new_spools, usage_action, usage_retry, usage_state
+from .usage import new_spools, usage_action, usage_forget, usage_retry, usage_state

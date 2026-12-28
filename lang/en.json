@@ -578,6 +578,7 @@
  "Spoolio keeps recording print history while the tab is hidden, so your stats are complete if you turn it on later.": "Spoolio keeps recording print history while the tab is hidden, so your stats are complete if you turn it on later.",
  "Spoolio lists your materials here once it has loaded your spools.": "Spoolio lists your materials here once it has loaded your spools.",
  "Spoolio lost contact with the printer during this print, so check the grams before booking.": "Spoolio lost contact with the printer during this print, so check the grams before booking.",
+ "Spoolio couldn't read how much filament this print used, so type the grams before booking.": "Spoolio couldn't read how much filament this print used, so type the grams before booking.",
  "Spoolio's current font": "Spoolio's current font",
  "Spoolman Catalogue": "Spoolman Catalogue",
  "Spoolman Plugin Found": "Spoolman Plugin Found",

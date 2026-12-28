@@ -49,7 +49,7 @@ def hist_note(entry: dict, by_id: dict) -> None:
     rows = []
     nb = bool(entry.get("nb"))
     for row in entry["rows"]:
-        if row["state"] != "booked" and not nb:
+        if row["state"] != "booked" and not nb or not row["grams"]:
             continue
         sp, p = by_id.get(row["spool"]), prev.get(row["spool"]) or {}
         if sp:

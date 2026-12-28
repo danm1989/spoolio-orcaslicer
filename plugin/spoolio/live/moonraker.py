@@ -100,16 +100,38 @@ def mr_apply(pid: str, link: dict, status: dict, extra: dict) -> None:
             layer=info.get("current_layer"), layers=info.get("total_layer"),
             tool=_int((mmu or {}).get("tool")) if mmu else _mr_tool(th.get("extruder")),
             gate=_int(mmu.get("gate")) if mmu else -1, stage=action if action and action.lower() != "idle" else None,
+            past=extra.get("past"),
             xmap=[_int(h) for h in xmap] if isinstance(xmap, list) and xmap else None)
+
+
+_no_history: dict = {}
+
+
+def mr_past(jobs: list) -> dict:
+    """{job id: (result, percent, file)} for the printer's ended jobs."""
+    out = {}
+    for j in jobs:
+        if not isinstance(j, dict) or j.get("status") == "in_progress" or not j.get("job_id"):
+            continue
+        meta = j.get("metadata") if isinstance(j.get("metadata"), dict) else {}
+        used, total = _num(j.get("filament_used")) or 0, _num(meta.get("filament_total"))
+        done = j.get("status") == "completed"
+        result = "finished" if done else "cancelled" if total else "unknown"
+        pct = 100 if done else max(0, min(100, round(100 * used / total))) if total else 0
+        out[str(j["job_id"])] = (result, pct, str(j.get("filename") or ""))
+    return out
 
 
 def mr_session(pid: str, link: dict, stop: threading.Event) -> None:
     meta: dict = {}
     extra: dict = {}
-    key, slow = None, 0.0
+    key, slow, beat = None, 0.0, time.time()
     mr_get(link, "/server/info")
     log.info("Live link to a Klipper printer connected")
     while _live_active() and not stop.is_set():
+        if time.time() - beat > LIVE_AWAY / 2:
+            key = None
+        beat = time.time()
         status = mr_get(link, "/printer/objects/query?" + MR_OBJECTS).get("status") or {}
         ps = status.get("print_stats") if isinstance(status.get("print_stats"), dict) else {}
         file = str(ps.get("filename") or "")
@@ -117,9 +139,18 @@ def mr_session(pid: str, link: dict, stop: threading.Event) -> None:
             meta[file] = _try(mr_get, link, "/server/files/metadata?filename=" + urllib.parse.quote(file))
         if (file, ps.get("state")) != key:
             key = (file, ps.get("state"))
-            jobs = _try(mr_get, link, "/server/history/list?limit=1&order=desc").get("jobs") or []
+            try:
+                jobs = mr_get(link, "/server/history/list?limit=25&order=desc").get("jobs") or []
+                _no_history.pop(pid, None)
+            except (OSError, ValueError):
+                # Start the link again and retry, unless this Moonraker just has no history.
+                _no_history[pid] = _no_history.get(pid, 0) + 1
+                if _no_history[pid] < 3:
+                    raise
+                jobs = []
             job = jobs[0] if jobs and isinstance(jobs[0], dict) else {}
             extra["job"] = str(job.get("job_id") or "") if file and job.get("filename") == file else ""
+            extra["past"] = mr_past(jobs)
         if time.monotonic() - slow > MR_SLOW:
             slow = time.monotonic()
             sm = _try(mr_get, link, "/server/spoolman/status")
@@ -211,6 +242,7 @@ def mr_test(host: str, code: str, user: str = "") -> dict:
 from ..printers import KLIPPER_SLOTS, cfs, printer_by_id
 from .common import (
     GCODE_TAIL,
+    LIVE_AWAY,
     _live,
     _live_active,
     _net_gap,

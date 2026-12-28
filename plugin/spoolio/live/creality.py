@@ -178,11 +178,16 @@ def cr_state(d: dict, last: str) -> str:
     if st == 9:
         return "PREPARE"
     # 0 and 7 also come mid-print and while a stop finishes, so they keep what the printer last said.
+    if not last and pct > 0:
+        return ""
     return last if last in LIVE_STATES or (pct > 0 and last != "IDLE") else "IDLE"
 
 
 def cr_apply(pid: str, link: dict, d: dict, run: dict) -> None:
-    gs = cr_state(d, run.get("gs", "IDLE"))
+    gs = cr_state(d, run.get("gs", ""))
+    if not gs:
+        # Just connected to a printer that could be mid-print: wait until it says.
+        return
     run["gs"] = gs
     file = str(d.get("printFileName") or "")
     pct = max(0, min(100, round(_fnum(d.get("printProgress") if d.get("printProgress") is not None
@@ -217,7 +222,7 @@ def cr_session(pid: str, link: dict, stop: threading.Event) -> None:
             if _fnum(d.get("cfsConnect")) == 1 and now - box > CR_BOX:
                 box = now
                 ws.send(json.dumps({"method": "get", "params": {"boxsInfo": 1}}))
-            if d and (now - put >= _net_gap(pid) or got and cr_state(d, run.get("gs", "IDLE")) != run.get("gs")):
+            if d and (now - put >= _net_gap(pid) or got and cr_state(d, run.get("gs", "")) != run.get("gs")):
                 put = now
                 _live["links"][pid] = "live"
                 cr_apply(pid, link, d, run)
