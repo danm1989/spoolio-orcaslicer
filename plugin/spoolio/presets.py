@@ -27,6 +27,7 @@ from .core import (
     log,
     parse_flag,
     source,
+    support_type,
 )
 from .keys import (
     BED_KEYS,
@@ -406,6 +407,8 @@ def _mtype(mat: object, types: set, sfx: bool = False) -> str:
     m = " ".join(str(mat or "").upper().split())
     if not m or m in types:
         return m
+    if support_type(m) in types:
+        return support_type(m)
     keys = {_mkey(t): t for t in sorted(types, key=len)}
     parts = re.split(r"[^A-Z0-9]+", m) if sfx else [m]
     for i in range(len(parts), 0, -1):
@@ -424,8 +427,17 @@ def _same_ven(a: str, b: str) -> bool:
 
 def _base(bases: list[dict], f: dict, names: list[str], pick: str = "", sfx: bool = False) -> str:
     mat = _mtype(f.get("material"), {b["t"] for b in bases}, sfx)
+    sup = bool(support_type(f.get("material")))
+    if sup and pick:
+        # A support preset comes before the preset picked for the plain material.
+        own = _base(bases, f, names, sfx=sfx)
+        if "support" in own.lower():
+            return own
     ven = str((f.get("vendor") or {}).get("name") or "")
-    words = [w for w in re.findall(r"[a-z+]{3,}|\bhf\b", str(f.get("name") or "").lower()) if w != mat.lower()]
+    text = str(f.get("name") or "").lower()
+    if sup:
+        text += f" | {f.get('material')}".lower()
+    words = {w for w in re.findall(r"[a-z+]{3,}|\bhf\b", text) if w != mat.lower()}
     par = _snap.get("par") or {}
     ns = set(names) | {par[n] for n in names if n in par}
     n04 = {n for n in ns if _nsz(n) == "0.4"}
@@ -440,6 +452,9 @@ def _base(bases: list[dict], f: dict, names: list[str], pick: str = "", sfx: boo
             continue
         bn = b["n"].lower()
         s = (4 if b["cp"] else 0) + (3 if _same_ven(ven, b["v"]) else 0) + ("generic" in bn) + sum(w in bn for w in words)
+        if sup and "support" in bn:
+            label = re.sub(r"^(bambu|generic)\s+", "", bn.split("@")[0].strip())
+            s += 8 + (f"support for {mat.lower()}" in bn) + 2 * bool(re.search(rf"(?<!\w){re.escape(label)}(?![\w/])", text))
         # On a tie: one that suits the 0.4 nozzle, then a plain one over another brand's or a special one.
         k = (s, not b["cp"] or bool(b["cp"] & n04), "generic" in bn or "basic" in bn, -len(bn))
         if top is None or k > top:

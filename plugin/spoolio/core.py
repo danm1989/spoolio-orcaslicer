@@ -257,6 +257,16 @@ def cfg(fresh: bool = False) -> dict:
     return defaults
 
 
+_SUP = "(PLA|PETG|PET|PAHT|PA6|PA|ABS|ASA|PC|TPU)"
+SUP_RX = re.compile(rf"SUPPORT (?:FOR )?{_SUP}(?: ?[/-] ?{_SUP})*|{_SUP}(?: ?[/-] ?{_SUP})*[ -]SUPPORT|{_SUP}-S")
+
+
+def support_type(mat: object) -> str:
+    """What a support material is made of: "Support for PLA", "PLA Support" and "PLA-S" are PLA."""
+    m = SUP_RX.fullmatch(" ".join(str(mat or "").upper().split()))
+    return next(g for g in m.groups() if g) if m else ""
+
+
 def parse_low(value: object) -> float:
     try:
         grams = float(value)

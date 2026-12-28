@@ -641,8 +641,14 @@
     const GROW = { mmu: 16, tool: 8 };
     const NET = { klipper: "Moonraker", prusalink: "PrusaLink", octoprint: "OctoPrint", creality: "Creality Print", flashforge: "Flashforge" };
     const CFS = function (i) { return (Math.floor(i / 4) + 1) + "ABCD"[i % 4]; };
+    const SUP = "(PLA|PETG|PET|PAHT|PA6|PA|ABS|ASA|PC|TPU)";
+    const SUP_RX = new RegExp("^(?:SUPPORT (?:FOR )?" + SUP + "(?: ?[/-] ?" + SUP + ")*|" + SUP + "(?: ?[/-] ?" + SUP + ")*[ -]SUPPORT|" + SUP + "-S)$");
+    const matKey = function (x) {
+      const s = String(x).toUpperCase().trim().replace(/\s+/g, " "), m = s.match(SUP_RX);
+      return m ? (m[1] || m[3] || m[5]) + "S" : s.replace(/[^A-Z0-9]/g, "");
+    };
     const sameMat = function (a, b) {
-      a = String(a).toUpperCase().replace(/[^A-Z0-9]/g, ""); b = String(b).toUpperCase().replace(/[^A-Z0-9]/g, "");
+      a = matKey(a); b = matKey(b);
       return a.indexOf(b) === 0 || b.indexOf(a) === 0;
     };
     let heads = null;

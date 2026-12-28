@@ -26,6 +26,7 @@ from .core import (
     source_name,
     split_list,
     spool_key,
+    support_type,
 )
 
 
@@ -77,9 +78,15 @@ def _norm(text: object) -> str:
     return re.sub(r"[^a-z0-9+]", "", str(text or "").lower())
 
 
+def _mat(text: object) -> str:
+    """A material for comparing, with every support spelling written like "PLA-S"."""
+    sup = support_type(text)
+    return sup.lower() + "s" if sup else _norm(text)
+
+
 def _same_mat(slicer: object, spool: object) -> bool:
     """Equal, or one is a variant of the other ("PLA" and "PLA Matte" or "PLA+")."""
-    first, second = _norm(slicer), _norm(spool)
+    first, second = _mat(slicer), _mat(spool)
     return bool(first) and bool(second) and (first.startswith(second) or second.startswith(first))
 
 
@@ -92,7 +99,8 @@ def match_spools(slot: dict, spools: list[dict]) -> list[dict]:
         filament = spool.get("filament") or {}
         if spool.get("archived") or not isinstance(spool.get("remaining_weight"), (int, float)):
             continue
-        if ("support" in str(filament.get("name", "")).lower()) != wants_support:
+        support = "support" in str(filament.get("name", "")).lower() or bool(support_type(filament.get("material")))
+        if support != wants_support:
             continue
         if vendor and vendor != "generic":
             theirs = _norm((filament.get("vendor") or {}).get("name"))
@@ -102,7 +110,7 @@ def match_spools(slot: dict, spools: list[dict]) -> list[dict]:
             continue
         distance = colour_diff(slot["colour"], filament.get("color_hex"))
         if distance is not None and distance <= COLOUR_TOLERANCE:
-            exact = _norm(slot["material"]) == _norm(filament.get("material"))
+            exact = _mat(slot["material"]) == _mat(filament.get("material"))
             found.append((distance, exact, spool))
     # An exact colour beats a near one, and an exact material beats a variant.
     pool = [item for item in found if item[0] <= 1] or found

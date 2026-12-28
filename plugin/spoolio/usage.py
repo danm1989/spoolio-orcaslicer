@@ -219,7 +219,7 @@ def _best_fit(item: dict, trays: list[dict]) -> list[dict]:
     """The trays that fit, narrowed by filament code, then exact material, then exact colour."""
     fit = [tr for tr in trays if _fits(item, tr)]
     for same in (lambda tr: item.get("preset") and tr.get("tray_info_idx") == item["preset"],
-                 lambda tr: _norm(tr.get("tray_type")) == _norm(item.get("material")),
+                 lambda tr: _mat(tr.get("tray_type")) == _mat(item.get("material")),
                  lambda tr: colour_diff(item.get("colour") or "", _hex6(tr.get("tray_color"))) == 0):
         fit = [tr for tr in fit if same(tr)] or fit
     return fit
@@ -916,7 +916,7 @@ from .live.common import LIVE_STATES, _live, _live_lock
 from .live.creality import cfs_name
 from .live.links import _local_sync
 from .live.moonraker import _mr_loaded
-from .plate import _norm, _same_mat, colour_diff, plate_spools
+from .plate import _mat, _same_mat, colour_diff, plate_spools
 from .printers import printer_by_id
 from .spoolman import (
     _spoolman_error,
