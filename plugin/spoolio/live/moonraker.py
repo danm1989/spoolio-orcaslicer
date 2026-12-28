@@ -32,7 +32,6 @@ def _mr_open(link: dict, path: str, data: bytes | None = None, head: dict | None
 
 
 def mr_get(link: dict, path: str) -> dict:
-    """One Moonraker GET; returns its result."""
     with _mr_open(link, path) as resp:
         doc = json.loads(resp.read().decode("utf-8"))
     res = doc.get("result") if isinstance(doc, dict) else None
@@ -42,7 +41,6 @@ def mr_get(link: dict, path: str) -> dict:
 
 
 def mr_gcode(link: dict, script: str) -> None:
-    """Run G-code on a Moonraker printer."""
     with _mr_open(link, "/printer/gcode/script?script=" + urllib.parse.quote(script), b"") as resp:
         resp.read()
 
@@ -82,7 +80,6 @@ def _mr_tool(name: object) -> int:
 
 
 def mr_apply(pid: str, link: dict, status: dict, extra: dict) -> None:
-    """Merge a Moonraker status into the live state."""
     ps = status.get("print_stats") if isinstance(status.get("print_stats"), dict) else {}
     vs = status.get("virtual_sdcard") if isinstance(status.get("virtual_sdcard"), dict) else {}
     th = status.get("toolhead") if isinstance(status.get("toolhead"), dict) else {}
@@ -107,7 +104,6 @@ def mr_apply(pid: str, link: dict, status: dict, extra: dict) -> None:
 
 
 def mr_session(pid: str, link: dict, stop: threading.Event) -> None:
-    """Poll Moonraker while the live link is wanted."""
     meta: dict = {}
     extra: dict = {}
     key, slow = None, 0.0
@@ -191,7 +187,6 @@ def _mr_loaded(state: dict) -> list[dict]:
 
 
 def mr_test(host: str, code: str, user: str = "") -> dict:
-    """What Spoolio finds at a Moonraker address."""
     link = {"ip": host, "code": code}
     try:
         info = mr_get(link, "/server/info")
@@ -213,7 +208,6 @@ def mr_test(host: str, code: str, user: str = "") -> dict:
     return {"ok": True, "text": " · ".join(parts), "books": bool(sm.get("spoolman_connected"))}
 
 
-# Imported last, as these modules import this one too.
 from ..printers import KLIPPER_SLOTS, cfs, printer_by_id
 from .common import (
     GCODE_TAIL,

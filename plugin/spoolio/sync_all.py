@@ -484,7 +484,6 @@ def fs_remove(ent: object, eid: object, sc: object = None, k: object = None) -> 
     return {"ok": True}
 
 
-# Imported last, as these modules import this one too.
 from .presets import (
     _bval,
     _dec,

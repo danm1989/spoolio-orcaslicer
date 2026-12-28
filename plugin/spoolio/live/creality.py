@@ -162,7 +162,7 @@ def cfs_name(i: int) -> str:
 
 
 def cr_state(d: dict, last: str) -> str:
-    """The print state from the printer's state number, as Spoolio names it for other printers."""
+    """The printer's state number as the state names other printers use."""
     st = _fnum(d.get("state"))
     pct = _fnum(d.get("printProgress") if d.get("printProgress") is not None else d.get("dProgress")) or 0
     left = _fnum(d.get("printLeftTime")) or 0
@@ -197,7 +197,6 @@ def cr_apply(pid: str, link: dict, d: dict, run: dict) -> None:
 
 
 def cr_session(pid: str, link: dict, stop: threading.Event) -> None:
-    """Listen to a Creality printer on its Creality Print port while the live link is wanted."""
     ws = CrSocket(link["ip"])
     try:
         log.info("Live link to a Creality printer connected")
@@ -292,5 +291,4 @@ def cr_test(host: str, code: str, user: str = "") -> dict:
             "cfs": len(slots)}
 
 
-# Imported last, as these modules import this one too.
 from .common import LIVE_STATES, _live, _live_active, _net_gap, net_put

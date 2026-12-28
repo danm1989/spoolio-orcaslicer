@@ -375,7 +375,6 @@ def tune_apply(ids: object, save: bool) -> dict:
     return {"ok": True, "n": len(items)}
 
 
-# Imported last, as these modules import this one too.
 from .live.common import _live, _live_lock
 from .plate import _plate
 from .presets import (

@@ -3,6 +3,7 @@
 # Licensed under the PolyForm Shield License 1.0.0, see LICENSE.
 
 import json
+import math
 import re
 import shutil
 import threading
@@ -506,10 +507,14 @@ def _xtext(ex: object, key: str) -> str:
     """A Spoolman extra field as text for a preset name, matching its key in any case."""
     if not isinstance(ex, dict):
         return ""
-    v = _dec(next((x for k, x in ex.items() if str(k).lower() == key), None))
+    raw = next((x for k, x in ex.items() if str(k).lower() == key), None)
+    v = _dec(raw)
     if isinstance(v, bool) or v is None or isinstance(v, dict):
         return ""
-    if isinstance(v, float) and v == int(v):
+    if isinstance(v, float) and not math.isfinite(v):
+        # Text such as "Infinity" reads as a number; it stays the text it was.
+        v = str(raw).strip('"')
+    elif isinstance(v, float) and v == int(v):
         v = int(v)
     if isinstance(v, list):
         return ", ".join(str(x).strip() for x in v if isinstance(x, (str, int, float)) and str(x).strip())
@@ -996,7 +1001,6 @@ def _apply_orca_extras(d: dict, sp: dict, f: dict, per: str, bp: str, own: set =
     return applied
 
 
-# Imported last, as these modules import this one too.
 from .live.common import _live, _live_lock
 from .plate import _plate
 from .printers import printers_cfg

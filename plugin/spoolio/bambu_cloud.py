@@ -60,7 +60,7 @@ def account_text(auth: dict) -> str:
 
 
 def read_auth() -> dict:
-    """Sign-in result: ``{"ok": True, token, ...}`` or ``{"ok": False, "error", ...}``."""
+    """The saved sign-in: ``{"ok": True, "token", ...}`` or ``{"ok": False, "error", ...}``."""
     try:
         data = json.loads(AUTH_FILE.read_text(encoding="utf-8"))
         token = data["access_token"]
@@ -314,7 +314,6 @@ def get_bambu_spools() -> dict:
 
 
 def bambu_ping() -> dict:
-    """Bambu Cloud connection test result."""
     result = bambu_fetch()
     if not result["ok"]:
         log.warning("Bambu Cloud test failed: %s", result["error"])

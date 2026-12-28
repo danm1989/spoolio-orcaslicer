@@ -99,7 +99,6 @@ def ff_apply(pid: str, link: dict, d: dict, run: dict) -> None:
 
 
 def ff_session(pid: str, link: dict, stop: threading.Event) -> None:
-    """Poll a Flashforge printer's LAN API while the live link is wanted."""
     d = ff_post(link, "detail")
     log.info("Live link to a Flashforge printer connected")
     run: dict = {}
@@ -137,5 +136,4 @@ def ff_test(host: str, code: str, serial: str = "") -> dict:
     return {"ok": True, "text": " · ".join(x for x in parts if x), "heads": heads}
 
 
-# Imported last, as these modules import this one too.
 from .common import LIVE_STATES, _live, _live_active, _net_gap, net_put

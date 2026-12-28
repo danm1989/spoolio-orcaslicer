@@ -79,7 +79,7 @@ def usage_state() -> dict:
 
 
 def usage_plan(slots: list[dict], gcode: str = "") -> None:
-    """Store the latest slice plan for booking the print that follows."""
+    """Keeps the slice so the print that follows can be booked from it."""
     if source() != "spoolman":
         return
     used = [{key: slot[key] for key in ("n", "grams", "preset", "colour", "material")}
@@ -159,14 +159,48 @@ def _loaded(state: dict) -> list[dict]:
     return trays
 
 
+def _swapped(old: dict, new: dict) -> bool:
+    """True when another spool is in this tray than when the print began."""
+    if not old.get("tray_type"):
+        return False
+    before, after = (_tag_ids([t.get("tag_uid"), t.get("tray_uuid")]) for t in (old, new))
+    return bool(before and after and before != after) \
+        or any(old.get(key) != new.get(key) for key in ("tray_type", "tray_color")) \
+        or bool(old.get("spool_id")) and old["spool_id"] != new.get("spool_id")
+
+
 def _note_tray(dev_id: str, state: dict) -> list[tuple]:
-    """Remember each tray that feeds the running print. Holds _live_lock."""
+    """Remember each tray that feeds the running print, and each whose spool changes. Holds _live_lock."""
     run, p = state.get("run"), state.get("prog") or {}
+    gcode = str(p.get("gcode_state") or "").upper()
+    if not run or gcode not in ("RUNNING", "PAUSE"):
+        return []
+    now = {tr["key"]: tr for tr in _loaded(state)}
+    swapped = [tr["key"] for tr in run["trays"] if tr.get("key") in now and tr["key"] not in run.get("swapped", [])
+               and _swapped(tr, now[tr["key"]])]
+    if swapped:
+        run["swapped"] = run.get("swapped", []) + swapped
+        log.info("The spool changed in printer tray(s) %s during the print", swapped)
     t = tray_key(p)
-    if not run or not 0 <= t <= 254 or str(p.get("gcode_state") or "").upper() != "RUNNING":
-        return []
-    if _int(p.get("layer_num"), 0) < 1 or t in run.setdefault("used", []):
-        return []
+    # Stage 6 is a filament runout; an external spool has no tag to show it was replaced.
+    if gcode == "PAUSE" and _int(p.get("stg_cur"), 0) == 6:
+        # With no tray active it could have been any of those that fed.
+        out = [k for k in ([t] if 0 <= t <= 254 else run.get("used", [])) if k not in run.get("swapped", [])]
+        if out:
+            run["swapped"] = run.get("swapped", []) + out
+            swapped += out
+            log.info("The filament ran out in printer tray(s) %s", out)
+    saved = [("save", dev_id, dict(run))] if swapped else []
+    if gcode != "RUNNING" or _int(p.get("layer_num"), 0) < 1:
+        return saved
+    # Newer Bambu firmware reports the tray each filament was sent to.
+    sent = p.get("mapping")
+    if isinstance(sent, list) and sent != run.get("mapping"):
+        run["mapping"] = list(sent)
+        saved = [("save", dev_id, dict(run))]
+        log.info("The printer's filament mapping: %s", sent)
+    if not 0 <= t <= 254 or t in run.setdefault("used", []):
+        return saved
     run["used"].append(t)
     if t not in [tr.get("key") for tr in run["trays"]]:
         run["trays"] = _loaded(state)
@@ -181,29 +215,85 @@ def _fits(item: dict, tray: dict) -> bool:
     return gap is None or gap <= COLOUR_TOLERANCE
 
 
+def _best_fit(item: dict, trays: list[dict]) -> list[dict]:
+    """The trays that fit, narrowed by filament code, then exact material, then exact colour."""
+    fit = [tr for tr in trays if _fits(item, tr)]
+    for same in (lambda tr: item.get("preset") and tr.get("tray_info_idx") == item["preset"],
+                 lambda tr: _norm(tr.get("tray_type")) == _norm(item.get("material")),
+                 lambda tr: colour_diff(item.get("colour") or "", _hex6(tr.get("tray_color"))) == 0):
+        fit = [tr for tr in fit if same(tr)] or fit
+    return fit
+
+
+def _sent(run: dict, item: dict) -> int:
+    """The tray the printer says this filament was sent to, or -1."""
+    sent = run.get("mapping") or []
+    return tray_key({"snow": {0: _int(sent[item["n"] - 1])}}) if 0 < item["n"] <= len(sent) else -1
+
+
+def sure_trays(run: dict, items: list) -> dict:
+    """{slot: tray} when what the printer reported leaves one way to read the print, else {}.
+
+    Automatic booking needs this. run_tray only suggests.
+    """
+    keyed = {tr["key"]: tr for tr in run.get("trays") or [] if "key" in tr}
+    used = run.get("used") or []
+    if len(used) != len(items) or any(k not in keyed or k in run.get("swapped", []) for k in used):
+        return {}
+    sent = [_sent(run, item) for item in items]
+    if items and min(sent) >= 0:
+        if set(sent) != set(used) or len(set(sent)) != len(items) \
+                or not all(_same_mat(i.get("material"), keyed[k].get("tray_type")) for i, k in zip(items, sent)):
+            return {}
+        # After a gap an identical tray may have taken over unseen.
+        looks = [(tr.get("tray_type"), tr.get("tray_color")) for tr in keyed.values()]
+        if run.get("gap") and any(looks.count((keyed[k].get("tray_type"), keyed[k].get("tray_color"))) > 1 for k in sent):
+            return {}
+        return {item["n"]: keyed[k] for item, k in zip(items, sent)}
+    # Without that, two filaments sent to each other's trays look the same as two that weren't.
+    if len(items) != 1:
+        return {}
+    tray = keyed[used[0]]
+    if run.get("gap") and [tr for tr in keyed.values() if tr.get("tray_type") and _fits(items[0], tr)] != [tray]:
+        return {}
+    return {items[0]["n"]: tray}
+
+
 def run_tray(run: dict, item: dict, count: int) -> dict | None:
     """The tray a filament slot printed from: the trays seen feeding the print come first."""
     trays = run.get("trays") or []
     if any("cfs" in tr for tr in trays):
         # The CFS says what each slot holds, so a filament goes to the one slot that fits it.
-        fit = [tr for tr in trays if not tr.get("empty") and _fits(item, tr)]
-        pos = trays[item["n"] - 1] if 0 < item["n"] <= len(trays) else None
-        return fit[0] if len(fit) == 1 else pos if pos is not None and (not fit or pos in fit) else None
+        fit = _best_fit(item, [tr for tr in trays if not tr.get("empty")])
+        if fit:
+            return fit[0] if len(fit) == 1 else None
+        return trays[item["n"] - 1] if count == 1 and 0 < item["n"] <= len(trays) else None
     if any("tools" in tr for tr in trays):
         return next((tr for tr in trays if item["n"] - 1 in tr.get("tools", [])), None)
     keyed = {tr["key"]: tr for tr in trays if "key" in tr}
     used = [keyed[k] for k in run.get("used") or [] if k in keyed]
-    if count == 1 and len(used) == 1:
+    gap = run.get("gap")
+    sent = keyed.get(_sent(run, item))
+    # Across a gap the mapped tray may have fed unseen.
+    if sent and (not used or sent in used or gap and _same_mat(item.get("material"), sent.get("tray_type"))):
+        return sent
+    if count == 1 and len(used) == 1 and not gap:
         return used[0]
     slots = [tr for tr in trays if not tr.get("spare")]
     pos = slots[item["n"] - 1] if 0 < item["n"] <= len(slots) else None
-    pool = used or trays
-    fit = [tr for tr in pool if _fits(item, tr)]
-    if len(fit) == 1:
-        return fit[0]
-    if pos is not None and (not used or pos in used) and (not fit or pos in fit):
-        return pos
-    return None
+    fit = _best_fit(item, used or trays)
+    if fit:
+        # Two that fit can't be told apart, and their order needn't be the slicer's. A better
+        # one that wasn't seen feeding, or any second one after a gap, may have fed unseen.
+        best = _best_fit(item, trays)
+        unsure = len(fit) > 1 or fit[0] not in best or gap and len(best) > 1
+        return None if unsure else fit[0]
+    # Nothing fits: with several filaments, the slot's position says nothing about its tray.
+    if count > 1:
+        return None
+    if gap:
+        return used[0] if len(used) == 1 else None
+    return pos if not used or pos in used else None
 
 
 def _shared(run: dict, item: dict, items: list) -> bool:
@@ -211,8 +301,7 @@ def _shared(run: dict, item: dict, items: list) -> bool:
     trays = run.get("trays") or []
     if any("cfs" in tr or "tools" in tr for tr in trays):
         return False
-    slots = [tr for tr in trays if not tr.get("spare")]
-    others = {slots[i["n"] - 1].get("key") for i in items if i is not item and 0 < i["n"] <= len(slots)}
+    others = {t.get("key") for t in (run_tray(run, i, len(items)) for i in items if i is not item) if t}
     used = set(run.get("used") or []) - others
     return sum(1 for tr in trays if tr.get("key") in used and _fits(item, tr)) > 1
 
@@ -266,6 +355,10 @@ def usage_track(dev_id: str, state: dict, has_state: bool) -> list[tuple]:
         # The tracked print ended while the link was down and another one has run since.
         events.append(("end", dev_id, _ended(run, state["name"], "unknown", run["pct"])))
         state["run"] = run = None
+    elif fresh and run and not run.get("gap"):
+        # The link was down or OrcaSlicer was closed, so trays may have fed unseen.
+        run["gap"] = True
+        events.append(("save", dev_id, dict(run)))
     if run is None:
         if fresh and gcode in ("FINISH", "FAILED") and state.get("last") and not same_job(state["last"], ident):
             events.append(("missed", dev_id, {"job": ident, "printer": state["name"],
@@ -382,9 +475,12 @@ def usage_finish(run: dict, dev_id: str = "") -> None:
     by_id = {sp.get("id"): sp for sp in spools}
     share = run["pct"] / 100 if run["result"] == "cancelled" else 1.0
     rows = []
-    shared = False
+    matched = set()
+    sure = {} if run.get("net") else sure_trays(run, [i for i in items if round(i["grams"] * share, 1) > 0])
     for item in items:
-        tray = run_tray(run, item, len(items))
+        tray = sure.get(item["n"]) or run_tray(run, item, len(items))
+        if tray:
+            matched.add(tray.get("key"))
         spool = match_spool(tray, spools)
         grams = round(item["grams"] * share, 1)
         if grams <= 0:
@@ -403,14 +499,24 @@ def usage_finish(run: dict, dev_id: str = "") -> None:
         if tray and not spool:
             row["seen"] = {"how": how, **{k: tray[k] for k in ("tools", "cfs", "ff", "spool_id", "tag_uid", "tray_uuid")
                                           if k in tray}}
-        if _shared(run, item, items):
-            shared = True
+        if tray and tray.get("key") in run.get("swapped", []):
+            row["error"] = "The spool in this slot changed during the print, so check it"
+        elif not sure and _shared(run, item, items):
             row["error"] = "Two slots fed this filament, so check the spool"
         rows.append(row)
-    late = bool(run.get("late")) or run["result"] == "unknown"
-    # Only grams read back from the printer's own job file are booked without asking.
-    auto = usage_mode() == "auto" and run["result"] == "finished" and src == "file" \
-        and not (late or shared or run.get("net"))
+    # A tray fed the print but no filament was matched to it, so another match may be wrong.
+    if not sure and set(run.get("used") or []) - matched:
+        for row in rows:
+            row["error"] = row["error"] or "Another slot also fed this print, so check the spools"
+    # Nothing seen feeding across a gap means the tray could have been any of them.
+    unseen = run.get("gap") and not run.get("used") and not run.get("net")
+    late = bool(run.get("late") or unseen) or run["result"] == "unknown"
+    # Booked without asking only with grams from the printer's own job file and one reading of which tray fed what.
+    auto = bool(sure) and usage_mode() == "auto" and run["result"] == "finished" and src == "file" \
+        and not (late or run.get("net"))
+    if not sure and run["result"] == "finished" and not run.get("net"):
+        for row in rows:
+            row["error"] = row["error"] or "Spoolio couldn't tell which tray fed this print, so check the spools"
     with _live_lock:
         books = bool((_live["printers"].get(dev_id) or {}).get("books"))
     entry = {"id": run["id"], "printer": run["printer"], "name": run["name"], "result": run["result"],
@@ -616,7 +722,10 @@ def _settle(entry_id: str, done: dict, by_id: dict, final) -> None:
                 patch = {k: v for k, v in patch.items() if k != "try"}
             row.update(patch)
         final(entry)
-        usage_save(data)
+        if usage_save(data):
+            for row in entry["rows"]:
+                if done.get(row["slot"], {}).get("error") != UNSAVED:
+                    _unsaved.pop((entry_id, row["slot"]), None)
         _note_history(entry, by_id)
 
 
@@ -801,14 +910,13 @@ def usage_action(data: dict) -> dict:
     return usage_state()
 
 
-# Imported last, as these modules import this one too.
 from .jobfile import _job_fetch, _store, _try_fetch, parse_waste
 from .live.bambu import _where, tray_key
 from .live.common import LIVE_STATES, _live, _live_lock
 from .live.creality import cfs_name
 from .live.links import _local_sync
 from .live.moonraker import _mr_loaded
-from .plate import _same_mat, colour_diff, plate_spools
+from .plate import _norm, _same_mat, colour_diff, plate_spools
 from .printers import printer_by_id
 from .spoolman import (
     _spoolman_error,

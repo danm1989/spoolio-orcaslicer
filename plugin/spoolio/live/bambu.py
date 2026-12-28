@@ -95,7 +95,6 @@ def _mqtt_read(sock) -> tuple[int, bytes] | None:
 
 
 def live_apply(dev_id: str, name: str, doc: object, link: str = "") -> None:
-    """Merge a printer report into the live state."""
     report = doc.get("print") if isinstance(doc, dict) else None
     if not isinstance(report, dict):
         return
@@ -178,7 +177,7 @@ def _live_tray(slot: int, tray: dict) -> dict:
 
 
 PROG_KEYS = ("gcode_state", "mc_percent", "mc_remaining_time", "layer_num", "total_layer_num",
-             "subtask_name", "gcode_file", "stg_cur", "gcode_start_time")
+             "subtask_name", "gcode_file", "stg_cur", "gcode_start_time", "mapping")
 STAGES = {
     1: "Auto Bed Levelling", 2: "Heating Bed", 3: "Sweeping XY Mech Mode", 4: "Changing Filament",
     5: "Paused", 6: "Paused: Filament Runout", 7: "Heating Nozzle", 8: "Calibrating Extrusion",
@@ -316,7 +315,6 @@ PUSHALL = '{"pushing": {"sequence_id": "0", "command": "pushall"}}'
 
 
 def _mqtt_run(sock, user: str, password: str, topics: list[str], push: list[tuple[str, str]], on_report, keep) -> None:
-    """One MQTT session: connect, subscribe, request status, feed reports to on_report."""
     sock.settimeout(5)
     sock.sendall(_mqtt_connect(user, password))
     packet = _mqtt_read(sock)
@@ -400,7 +398,6 @@ def _where(unit_id: int, slot: int) -> str:
     return f"AMS {unit_id + 1} · Slot {slot + 1}"
 
 
-# Imported last, as these modules import this one too.
 from ..printers import printers_cfg
 from ..usage import JOB_KEYS, _note_tray, usage_event, usage_track
 from .common import (

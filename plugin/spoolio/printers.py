@@ -88,7 +88,6 @@ def printer_state() -> dict:
             "stats": stats_settings()}
 
 
-# Imported last, as these modules import this one too.
 from .live.bambu import _code_key, prune_codes, read_codes
 from .live.links import _local_sync
 from .usage import usage_state

@@ -92,11 +92,7 @@ def icon_path() -> str:
 
 
 def _fill(template: str, **values: object) -> str:
-    """Substitute ``__NAME__`` placeholders.
-
-    Plain substitution rather than an f-string or str.format, so the CSS and
-    JavaScript in the templates keep their normal single braces.
-    """
+    """Fills ``__NAME__`` placeholders. Not an f-string, so the CSS and JavaScript keep single braces."""
     return re.sub(r"__([A-Z][A-Z_]*)__", lambda match: str(values[match.group(1)]), template)
 
 
@@ -442,7 +438,6 @@ NO_URL = "No Spoolman URL configured yet - click Settings to set one."
 
 
 class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
-    """The Spoolio tab, with Settings as a second view inside it."""
 
     def __init__(self):
         super().__init__()
@@ -847,7 +842,6 @@ class SpoolioPage(orca.pages.PagesPluginCapabilityBase):
         log.info("Unloading")
 
 
-# Imported last, as these modules import this one too.
 from .bambu_cloud import bambu_ping, bambu_sign_in
 from .live.bambu import save_printer_code
 from .live.links import _local_sync, live_poll, printer_test

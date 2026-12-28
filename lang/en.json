@@ -1065,6 +1065,9 @@
  "Direct Drive and Bowden have their own values.": "Direct Drive and Bowden have their own values.",
  "Values here only apply to {printer}.": "Values here only apply to {printer}.",
  "Two slots fed this filament, so check the spool": "Two slots fed this filament, so check the spool",
+ "Another slot also fed this print, so check the spools": "Another slot also fed this print, so check the spools",
+ "The spool in this slot changed during the print, so check it": "The spool in this slot changed during the print, so check it",
+ "Spoolio couldn't tell which tray fed this print, so check the spools": "Spoolio couldn't tell which tray fed this print, so check the spools",
  "Spoolman didn't confirm this booking yet. Try again in a minute.": "Spoolman didn't confirm this booking yet. Try again in a minute.",
  "Couldn't save the booking list, so nothing was sent to Spoolman": "Couldn't save the booking list, so nothing was sent to Spoolman",
  "Grams come from your last slice, so check them before booking.": "Grams come from your last slice, so check them before booking."

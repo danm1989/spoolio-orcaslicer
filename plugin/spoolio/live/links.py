@@ -85,7 +85,6 @@ def printer_test(data: dict) -> dict:
     return {"type": "printer_test", "id": pid, **NET_TESTS[kind](host, code, user)}
 
 
-# Imported last, as these modules import this one too.
 from ..printers import KEYLESS, NET, printer_by_id, printers_cfg
 from ..usage import tracking
 from .bambu import _code_key, _local_session, live_snapshot, read_codes

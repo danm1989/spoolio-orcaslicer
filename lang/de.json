@@ -1061,6 +1061,9 @@
  "Direct Drive and Bowden have their own values.": "Direct Drive und Bowden haben eigene Werte.",
  "Values here only apply to {printer}.": "Werte hier gelten nur für {printer}.",
  "Two slots fed this filament, so check the spool": "Zwei Slots haben dieses Filament gefördert, prüfe also die Spule",
+ "Another slot also fed this print, so check the spools": "Ein weiterer Slot hat diesen Druck auch gespeist. Bitte prüfe die Spulen.",
+ "The spool in this slot changed during the print, so check it": "Die Spule in diesem Slot wurde während des Drucks gewechselt. Bitte prüfe sie.",
+ "Spoolio couldn't tell which tray fed this print, so check the spools": "Spoolio konnte nicht erkennen, welcher Schacht diesen Druck gespeist hat. Bitte prüfe die Spulen.",
  "Spoolman didn't confirm this booking yet. Try again in a minute.": "Spoolman hat diese Buchung noch nicht bestätigt. Versuche es in einer Minute erneut.",
  "Couldn't save the booking list, so nothing was sent to Spoolman": "Die Buchungsliste konnte nicht gespeichert werden, deshalb wurde nichts an Spoolman gesendet",
  "Grams come from your last slice, so check them before booking.": "Die Gramm stammen aus deinem letzten Slicen. Prüfe sie vor dem Buchen."

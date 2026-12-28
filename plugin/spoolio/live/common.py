@@ -109,6 +109,8 @@ def _rows(weights: list, colours: list, types: list) -> list[dict] | None:
                          "colour": _hex6(colours[i]) if i < len(colours) else "",
                          "material": str(types[i]) if i < len(types) else ""})
     return rows or None
+
+
 GCODE_TAIL = 262144
 
 
@@ -171,9 +173,10 @@ def gcode_meta(resp) -> dict:
     for m in re.finditer(r"^;\s*([a-z_ ]+(?:\[g\])?)\s*=\s*(.*)$", tail.decode("utf-8", "replace"), re.M):
         meta.setdefault(m.group(1).strip(), m.group(2).strip())
     return meta
+
+
 LIVE_STATES = ("PREPARE", "RUNNING", "PAUSE")
 
 
-# Imported last, as these modules import this one too.
 from ..printers import printer_by_id
 from ..usage import usage_event, usage_track

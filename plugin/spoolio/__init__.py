@@ -73,7 +73,7 @@ def net_hosts() -> list[str]:
     return out
 
 
-# Imported last, as these modules import this one too.
+# The modules import each other, so each takes its siblings at the end of the file.
 from .bambu_cloud import AUTH_FILE, BAMBU_HOSTS, read_auth
 from .live.common import mr_base
 from .page import SpoolioPage

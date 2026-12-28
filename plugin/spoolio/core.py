@@ -66,11 +66,7 @@ def _config_root() -> Path:
 
 
 def _data_dir() -> Path:
-    """Settings, log and tab-icon folder, inside OrcaSlicer's data folder.
-
-    Not the plugin folder: updates would reset it, and OrcaSlicer expects that folder to
-    hold only the plugin file.
-    """
+    """Where settings and the log live. The plugin folder won't do, since updates reset it."""
     # Plugins live in <data folder>/orca_plugins, also for portable installs and --datadir.
     for parent in (PLUGIN_DIR, *PLUGIN_DIR.parents):
         if parent.name == "orca_plugins":
@@ -209,7 +205,8 @@ def _read_c(path: Path):
 
 
 def _load(path: Path, default, rd=_read):
-    """The file's contents, or default. A fresh read is one that may be saved back, so it raises instead."""
+    """The file's contents, or default. With rd=_read an OSError is raised instead, so a caller
+    that saves the result back can't overwrite the file with the default."""
     try:
         return rd(path)
     except FileNotFoundError:
@@ -462,6 +459,8 @@ def cfg_edit(fn) -> bool:
 
 def clean_url(url: str | None) -> str:
     return (url or "").strip().rstrip("/")
+
+
 BAMBU_KEY = "bambu"
 
 
@@ -499,6 +498,8 @@ def _int(value: object, default: int = -1) -> int:
 
 class AuthError(Exception):
     pass
+
+
 MR_ERRORS = (urllib.error.URLError, OSError, ValueError)
 
 

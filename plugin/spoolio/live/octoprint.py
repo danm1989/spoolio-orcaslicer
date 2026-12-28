@@ -14,7 +14,6 @@ OP_STATES = {"printing": "RUNNING", "printing from sd": "RUNNING", "starting": "
 
 
 def op_session(pid: str, link: dict, stop: threading.Event) -> None:
-    """Poll OctoPrint while the live link is wanted."""
     net_get(link, "/api/version")
     log.info("Live link to an OctoPrint printer connected")
     last, job_id, file = "IDLE", "", ""
@@ -62,7 +61,6 @@ def op_test(host: str, code: str, user: str = "") -> dict:
     return {"ok": True, "text": f"OctoPrint {ver.get('server') or ''}".strip(), "books": books}
 
 
-# Imported last, as these modules import this one too.
 from .common import (
     GCODE_TAIL,
     _heads,

@@ -230,7 +230,6 @@ def stats_data(period: object) -> dict:
                         for e in reversed(sel)]}
 
 
-# Imported last, as these modules import this one too.
 from .plate import plate_spools
 from .spoolman import CUR_SIGNS, spoolman_currency
 from .usage import _spool_label, _usage_lock

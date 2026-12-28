@@ -110,11 +110,8 @@ def match_spools(slot: dict, spools: list[dict]) -> list[dict]:
 
 
 def group_slots(slots: list[dict]) -> list[dict]:
-    """The groups of slots holding the same filament that this plate uses.
-
-    The AMS moves on to another spool of the same filament when one runs out, so a group is
-    one supply: its use is added together and compared with its spools' combined weight.
-    """
+    """Slots holding the same filament. The AMS moves on to another spool of it when one runs out,
+    so their use is added up and compared with the spools' combined weight."""
     groups: dict[tuple, dict] = {}
     for slot in slots:
         key = (_norm(slot["preset"]), _norm(slot["vendor"]), _norm(slot["material"]),
@@ -558,7 +555,6 @@ def run_check(slots: list[dict], margin: int) -> None:
         log.exception("Plate check failed")
 
 
-# Imported last, as these modules import this one too.
 from .live.common import LIVE_STATES, _live, _live_lock, _local
 from .live.moonraker import mr_gcode
 from .presets import ours, parse_presets

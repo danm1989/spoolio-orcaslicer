@@ -13,7 +13,6 @@ PL_STATES = {"PRINTING": "RUNNING", "PAUSED": "PAUSE", "ATTENTION": "PAUSE", "FI
 
 
 def pl_session(pid: str, link: dict, stop: threading.Event) -> None:
-    """Poll PrusaLink while the live link is wanted."""
     net_get(link, "/api/version")
     log.info("Live link to a PrusaLink printer connected")
     job: dict = {}
@@ -61,5 +60,4 @@ def pl_test(host: str, code: str, user: str = "") -> dict:
     return {"ok": True, "text": " · ".join(x for x in parts if x)}
 
 
-# Imported last, as these modules import this one too.
 from .common import _heads, _live, _live_active, _net_gap, mr_base, net_get, net_items, net_put

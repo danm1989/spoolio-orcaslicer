@@ -8,8 +8,8 @@
   #pc .top h2 span { color: var(--orca-muted); font-weight: 500; margin-left: 6px; font-size: 13px; }
   #pc .x { margin-left: auto; background: none; border: 0; color: var(--orca-muted); font-size: 20px; cursor: pointer; padding: 2px 6px; line-height: 1; }
   #pc .mid { flex: 1; min-height: 0; display: flex; }
-  #pc .rail { width: 210px; flex-shrink: 0; border-right: 1px solid var(--orca-border); padding: 12px 10px; display: flex; flex-direction: column; gap: 2px; background: color-mix(in srgb, var(--orca-fg) 2%, transparent); }
-  #pc .st { display: flex; gap: 10px; align-items: flex-start; padding: 9px 10px; border-radius: 8px; cursor: pointer; border: 0; background: none; color: inherit; font-size: 13px; text-align: left; width: 100%; }
+  #pc .rail { width: 210px; min-height: 0; overflow-y: auto; flex-shrink: 0; border-right: 1px solid var(--orca-border); padding: 12px 10px; display: flex; flex-direction: column; gap: 2px; background: color-mix(in srgb, var(--orca-fg) 2%, transparent); }
+  #pc .st { flex-shrink: 0; display: flex; gap: 10px; align-items: flex-start; padding: 9px 10px; border-radius: 8px; cursor: pointer; border: 0; background: none; color: inherit; font-size: 13px; text-align: left; width: 100%; }
   #pc .st:hover { background: color-mix(in srgb, var(--orca-fg) 6%, transparent); }
   #pc .st.lock { opacity: .5; cursor: not-allowed; }
   #pc .st.lock:hover { background: none; }
@@ -184,6 +184,8 @@
     #pc .f3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     #pc .card { height: 100%; }
   }
+
+  @media (max-width: 480px) { #pc .bot { flex-wrap: wrap; justify-content: flex-end; } #pc .bot .pg { flex-basis: 100%; } }
 
   #pc .osl small { display: block; color: var(--orca-muted); font-size: 11.5px; margin-top: 1px; }
   #pc .osb { margin: 0; justify-self: start; }

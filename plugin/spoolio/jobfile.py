@@ -265,7 +265,6 @@ def _job_fetch(dev_id: str, run_id: str) -> None:
         time.sleep(JOB_RETRY)
 
 
-# Imported last, as these modules import this one too.
 from .live.common import _live, _live_lock, _local, _tls
 from .live.creality import cr_fetch_job
 from .live.flashforge import ff_fetch_job

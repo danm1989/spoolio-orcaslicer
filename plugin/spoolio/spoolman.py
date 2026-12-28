@@ -66,10 +66,7 @@ def _readable(spools: list[dict]) -> list[dict]:
 
 
 def ping(spoolman_url: str) -> dict:
-    """Ask Spoolman for its version, which doubles as a connection test.
-
-    Returns ``{"ok": True, "version": "..."}`` or ``{"ok": False, "error": "..."}``.
-    """
+    """Asks Spoolman for its version, which doubles as a connection test."""
     if not spoolman_url:
         return {"ok": False, "error": "No Spoolman URL configured yet"}
     url = f"{spoolman_url.rstrip('/')}/api/v1/info"
@@ -312,7 +309,6 @@ def sm_patch(path: str, body: dict):
 
 
 def spool_save(d: dict) -> dict:
-    """Add a spool, or save edits to one, in Spoolman."""
     sid, fid, made = _int(d.get("id"), 0), _int(d.get("fid"), 0), False
     fil = d.get("fil") if isinstance(d.get("fil"), dict) else {}
     sp = d.get("spool") if isinstance(d.get("spool"), dict) else {}
@@ -460,7 +456,6 @@ def _fields(ent: str, want: dict) -> None:
             sm_req("POST", f"field/{ent}/{k}", {"name": n, "field_type": t})
 
 
-# Imported last, as these modules import this one too.
 from .bambu_cloud import get_bambu_spools
 from .presets import _snap, parse_presets, presets_sync
 from .printers import printers_cfg
