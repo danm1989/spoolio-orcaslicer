@@ -4,7 +4,7 @@
     ["card", "Cards", "Spools and panels"], ["border", "Borders", "Edges and lines"], ["fg", "Text", "Main text"], ["muted", "Muted Text", "Helper text"]];
   var cp = function (o) { return JSON.parse(JSON.stringify(o)); }, cur = cp(saved);
   var DEF = { font: "def", size: 100, theme: "dark", custom: cp(P.dark), density: "comfy", cols: saved.cols, swatch: "circle",
-    show: { tag: true, mat: true, hex: true, dia: true, loc: false, rfid: true, cart: true }, units: "g", wfmt: "both", motion: false, cb: false, lang: "en" };
+    show: { tag: true, mat: true, hex: true, dia: true, loc: false, rfid: true, cart: true }, units: "g", wfmt: "both", motion: false, cb: false, lang: "en", logo: "theme" };
   var $ = function (s) { return document.querySelector(s); }, $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
   var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
   function hx(h) { h = h.replace("#", ""); return [0, 2, 4].map(function (i) { return parseInt(h.substr(i, 2), 16); }); }
@@ -12,6 +12,50 @@
   function ratio(a, b) { var x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); }
   var pal = function (a) { return a.theme === "custom" ? a.custom : P[a.theme]; };
   window.__spoolioAp = function () { return cur; };
+
+  // The logo is logo.svg with its colours swapped: filament, gauge, flange and hub, two stops each.
+  var LG = __LOGOSVG__, LGOLD = ["#4BE3BC", "#17A98A", "#5EEAB4", "#10B981", "#EEF0F4", "#8F99A8", "#454E5D", "#1E232B", "#8E98A8"];
+  var LOGOS = [["theme", "Match Theme"], ["original", "Original"], ["coral", "Coral"], ["gold", "Gold"], ["ocean", "Ocean"],
+    ["violet", "Violet"], ["rose", "Rose"], ["graphite", "Graphite"], ["rainbow", "Rainbow"]];
+  var SP = " #eef0f4 #8f99a8 #454e5d #1e232b", LGC = {
+    original: "#4be3bc #17a98a #5eeab4 #10b981" + SP, coral: "#ff8a6b #e8502f #ffb199 #ff6b47" + SP,
+    gold: "#ffd970 #e8a91e #ffe59a #f2b72c" + SP, ocean: "#6dbbff #2d86e0 #9bd1ff #3b97ee" + SP,
+    violet: "#b49bff #7c55e6 #cdbbff #8f6cf0" + SP, rose: "#ff8fc0 #e0457f #ffb3d4 #ee5a92" + SP,
+    graphite: "#b9c0cb #646d7b #e2e6ec #9aa3b1 #8b94a1 #444b57 #333943 #12151a", rainbow: "#ef4444 #8b5cf6 #f97316 #8b5cf6" + SP };
+  var RB = ["#ef4444", "#f97316", "#facc15", "#22c55e", "#3b82f6", "#8b5cf6"];
+  function mix(a, b, t) {
+    var y = hx(b);
+    return "#" + hx(a).map(function (v, i) { return ("0" + Math.round(v + (y[i] - v) * t).toString(16)).slice(-2); }).join("");
+  }
+  function matched(p) {
+    var a = p.accent, W = "#ffffff", K = "#000000", i = 0;
+    while (ratio(a, p.bg) < 2 && i++ < 10) a = mix(a, p.fg, .12);  // an accent close to the background would vanish
+    var base = lum(p.card) < lum(p.fg) ? p.card : p.fg;
+    return [mix(a, W, .28), mix(a, K, .08), mix(a, W, .45), mix(a, W, .08),
+      lum(p.bg) < .4 ? mix(mix(p.fg, W, .4), a, .06) : mix(mix(p.muted, W, .72), a, .06), mix(p.muted, a, .12),
+      mix(base, W, .14), mix(base, K, .3)];
+  }
+  function logo(k, p) {
+    var c = k === "theme" ? matched(p) : LGC[k].split(" ");
+    var s = LG.replace(/#[0-9A-F]{6}/g, function (h) { var i = LGOLD.indexOf(h); return i < 0 ? h : i < 8 ? c[i] : p.muted; });
+    if (k === "rainbow") s = s.replace(/<circle [^>]*url\(#b-te\)[^>]*>/, '<g transform="rotate(-90 128 128)">' + RB.map(function (col, i) {
+      return '<circle cx="128" cy="128" r="54" fill="none" stroke="' + col + '" stroke-width="40" stroke-dasharray="' + (i < 5 ? 57.2 : 56.55) +
+        ' 339.3" stroke-dashoffset="' + (-56.549 * i).toFixed(2) + '"/>';
+    }).join("") + "</g>");
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(s);
+  }
+  function logos() {
+    var p = pal(cur), src = logo(cur.logo, p);
+    $$(".lo").forEach(function (b) {
+      var on = b.dataset.lo === cur.logo;
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
+      b.firstChild.src = logo(b.dataset.lo, p);
+    });
+    $$(".lo-pv img").forEach(function (i) { i.src = src; });
+    var key = function (t, col) { return '<div><i style="background:' + col + '"></i>' + t + "</div>"; };
+    $("#lo-key").innerHTML = cur.logo !== "theme" ? "" : "<span>Taken from your theme:</span>" +
+      key("Accent: filament and gauge", p.accent) + key("Text and Muted Text: spool flange", p.muted) + key("Cards: spool hub", p.card);
+  }
 
   function apply(a) {
     var r = document.documentElement, p = pal(a), map = { accent: "accent", accentFg: "accent-fg", bg: "bg", border: "border", fg: "fg", muted: "muted" };
@@ -30,6 +74,8 @@
     r.style.setProperty("--apf", css);
     r.classList.toggle("apf", !!css && a.font !== "def");
     r.style.zoom = a.size === 100 ? "" : a.size / 100;
+    var lg = $("#app-header img.logo");
+    if (lg) lg.src = logo(a.logo, p);
     window.__spoolioRelook(a);
     if (window.__spoolioLang) window.__spoolioLang(a.lang);
   }
@@ -78,7 +124,14 @@
         '<div class="tb-paste" id="tb-pbox" hidden><input type="text" id="tb-code" spellcheck="false" placeholder="Paste a Theme Code"><button id="tb-apply">Apply</button></div>' +
         '<div class="hint">Theme codes let you share a theme with other Spoolio users.</div>' +
       '</div><div class="srow-r"><div class="label">Preview</div><div class="tp" id="tp"></div>' +
-        '<div class="label" style="margin-top:14px">Readability</div><div class="tp-ck" id="tp-ck"></div></div></div></div>';
+        '<div class="label" style="margin-top:14px">Readability</div><div class="tp-ck" id="tp-ck"></div></div></div></div>' +
+      '<div class="srow ap-pane"><h3><span class="emoji">✨</span>Spoolio Logo</h3><div class="srow-body"><div class="srow-l">' +
+        '<div class="field-label">Logo Colours:</div><div class="lo-grid">' + LOGOS.map(function (l) {
+          return '<button type="button" class="lo" data-lo="' + l[0] + '"><img alt=""><span>' + l[1] + '</span></button>';
+        }).join("") + '</div>' +
+        '<div class="hint">Match Theme follows your theme. The others stay the same in every theme.</div>' +
+      '</div><div class="srow-r"><div class="label">Preview</div><div class="lo-pv"><div class="lo-bar"><img alt=""><b translate="no">Spoolio</b></div>' +
+        '<img class="lo-big" alt=""></div><div id="lo-key"></div></div></div></div>';
     var h2 =
       '<div class="srow ap-pane"><h3><span class="emoji">📐</span>Configure Layout</h3><div class="srow-body"><div class="srow-l">' +
         '<div class="field-label">Spacing:</div>' + seg("density", [["compact", "Compact"], ["comfy", "Comfortable"], ["spacious", "Spacious"]]) +
@@ -144,6 +197,7 @@
       return card(s[0], "Bambu Lab", s[1], s[2], s[3], sub("PLA", s[1].toUpperCase(), "1.75mm", "AMS 1")).replace('class="tp-card"', 'class="tp-card" style="padding:' + pad + '"');
     }).join("") + '</div>';
     $("#cd-prev").innerHTML = '<div class="tp" style="padding-top:4px">' + card("PLA Basic - Jade White", "Bambu Lab", "#f2f2ec", 32, 3, sub("PLA", "#F2F2EC", "1.75mm", "Shelf"), 1) + '</div>';
+    logos();
     $("#wt-prev").innerHTML = [["PLA Matte - Black", "#111111", 640, 64], ["PLA Basic - Jade White", "#f2f2ec", 32, 3]].map(function (s, i) {
       return card(s[0], "Bambu Lab", s[1], s[2], s[3], sub("PLA", s[1].toUpperCase(), "1.75mm", "AMS 1"), i);
     }).join("");
@@ -214,6 +268,7 @@
     var x, id = e.target.id;
     if ((x = e.target.closest(".fo"))) { cur.font = x.dataset.f; sync(); }
     if ((x = e.target.closest("[data-th]"))) { cur.theme = x.dataset.th; sync(); }
+    if ((x = e.target.closest("[data-lo]"))) { cur.logo = x.dataset.lo; sync(); }
     if ((x = e.target.closest("[data-from]"))) { cur.custom = cp(P[x.dataset.from]); cur.theme = "custom"; sync(); }
     if ((x = e.target.closest(".sw-o"))) { cur.swatch = x.dataset.sw; sync(); }
     if (id === "ap-reset") { cur.font = "def"; cur.size = 100; sync(); }

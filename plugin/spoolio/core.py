@@ -347,7 +347,8 @@ THEMES = {
 SHOW = ("tag", "mat", "hex", "dia", "loc", "rfid", "cart", "hover")
 LOOK_PICKS = {"theme": ("dark", "light", "custom"), "density": ("comfy", "compact", "spacious"),
               "cols": ("1", "2", "auto"), "swatch": ("circle", "spool", "square", "pill"),
-              "units": ("g", "kg"), "wfmt": ("both", "w", "pct")}
+              "units": ("g", "kg"), "wfmt": ("both", "w", "pct"),
+              "logo": ("theme", "original", "coral", "gold", "ocean", "violet", "rose", "graphite", "rainbow")}
 WFMT = {"grams": "w", "percent": "pct", "both": "both"}
 
 

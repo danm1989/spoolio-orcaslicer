@@ -379,6 +379,7 @@ def tab_html(initial_view: str, c: dict) -> str:
     look = c.get("appearance") or parse_look(None)
     look_js = (LOOK_JS.replace("__FONTS__", json.dumps({k: css for k, _, _, _, css in LOOK_FONTS}))
                .replace("__THEMES__", json.dumps(THEMES))
+               .replace("__LOGOSVG__", json.dumps(web("logo.svg")))
                .replace("__LOOK__", json.dumps(look)))
     lang = json.dumps(i18n(look.get("lang", "en")), ensure_ascii=False).replace("</", "<\\/")
     set_tabs = ('<div class="tabs"><button data-st="general" class="on">General</button>'

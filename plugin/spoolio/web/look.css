@@ -126,6 +126,18 @@
   #view-settings .th .fo-ck { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--orca-border); box-sizing: border-box; flex: none; }
   #view-settings .th.on .fo-ck { border: 5px solid var(--orca-accent); background: var(--orca-accent-fg); }
   #view-settings .th-pane .hint { padding: 0 18px 16px; margin: 0; }
+  #view-settings .lo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+  #view-settings .lo { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0; padding: 12px 6px 9px; border: 1px solid var(--orca-border); border-radius: 10px; background: var(--orca-bg); color: var(--orca-fg); font: inherit; font-size: 13px; cursor: pointer; }
+  #view-settings .lo:hover { border-color: color-mix(in srgb, var(--orca-accent) 55%, var(--orca-border)); background: var(--orca-bg); }
+  #view-settings .lo.on { border-color: var(--orca-accent); box-shadow: 0 0 0 1px var(--orca-accent); }
+  #view-settings .lo img { width: 62px; height: 62px; }
+  #view-settings .lo-pv { border: 1px solid var(--orca-border); border-radius: 10px; overflow: hidden; background: var(--orca-bg); }
+  #view-settings .lo-bar { display: flex; align-items: center; gap: 9px; padding: 9px 12px; background: var(--sp-card); border-bottom: 1px solid var(--orca-border); font-size: 16px; }
+  #view-settings .lo-bar img { width: 30px; height: 30px; }
+  #view-settings .lo-big { display: block; width: 132px; height: 132px; margin: 22px auto; }
+  #view-settings #lo-key { margin-top: 12px; font-size: 12.5px; color: var(--orca-muted); }
+  #view-settings #lo-key div { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  #view-settings #lo-key i { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--orca-muted); flex: none; }
   #view-settings .tb-from { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 14px; }
   #view-settings .tb-from button { padding: 5px 10px 5px 6px; border: 1px solid var(--orca-border); border-radius: 99px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; background: transparent; color: var(--orca-fg); cursor: pointer; }
   #view-settings .tb-from button:hover { border-color: var(--orca-accent); }
