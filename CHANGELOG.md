@@ -9,6 +9,8 @@ Printers with both a direct drive and a Bowden extruder, such as the Bambu Lab X
 
 - Added a Spoolio Logo setting in Appearance. The logo takes your theme’s colours by default, or you can pick one of eight colour sets.
 
+- Added a Setting Overrides tab to Edit Spool > OrcaSlicer Settings, with everything on OrcaSlicer's filament Setting Overrides page, such as Z-hop height and type. Ticked settings override the printer for that filament.
+
 ### Changed
 - Book Automatically now only books a print when it’s sure which tray fed each filament, using the trays your Bambu printer reports. Anything else waits in Recent Bookings for you to check, for example after a spool change or runout, a dropped connection or an unreadable job file.
   - Note: If your printer’s firmware doesn’t report those trays, prints with more than one filament now wait for you to book them.
