@@ -83,11 +83,13 @@ activate_air_filtration_on_completion|Exhaust Fan After Print|bool
 complete_print_exhaust_fan_speed|Exhaust Fan Speed After Print|int|%
 # Setting Overrides
 ## Retraction
+filament_retraction_length|Retraction Length|num|mm
 filament_z_hop|Z-hop Height|num|mm
 filament_z_hop_types|Z-hop Type|enum
 filament_retract_lift_above|Z-hop Lower Boundary|num|mm
 filament_retract_lift_below|Z-hop Upper Boundary|num|mm
 filament_retract_lift_enforce|Z-hop on Surfaces|enum
+filament_retraction_speed|Retraction Speed|num|mm/s
 filament_deretraction_speed|Deretraction Speed|num|mm/s
 filament_retract_restart_extra|Extra Length on Restart|num|mm
 filament_retraction_minimum_travel|Travel Distance Threshold|num|mm
@@ -99,8 +101,14 @@ filament_retract_after_wipe|Retract Amount After Wipe|pct|%
 filament_long_retractions_when_cut|Long Retraction When Cut|bool
 filament_retraction_distances_when_cut|Retraction Distance When Cut|num|mm
 filament_seam_gap|Seam Gap|mix|mm or %
+## Retraction When Switching Material
 filament_retract_length_toolchange|Retraction Length (Toolchange)|num|mm
 filament_retract_restart_extra_toolchange|Extra Length on Restart (Toolchange)|num|mm
+## Ironing
+filament_ironing_flow|Ironing Flow|pct|%
+filament_ironing_spacing|Ironing Line Spacing|num|mm
+filament_ironing_inset|Ironing Inset|num|mm
+filament_ironing_speed|Ironing Speed|num|mm/s
 # Advanced
 ## G-code
 filament_start_gcode|Filament Start G-code|text

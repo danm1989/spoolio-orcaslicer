@@ -1,6 +1,6 @@
 
   var D = null, spools = [], canEdit = false, seen = {}, cat = { q: null, items: [], busy: false }, ct;
-  var mode, step, S, M, src, q, pick, unlock, ams, cur, ask, used, mw, cu, busy, err, auto, raw0, og = "fil", onw = { sc: "*", k: "", v: "", q: "", t: "", o: false }, osv = "cal", tmsg, tseen = {}, mx = { k: "flow", p: "*", e: "" };
+  var mode, step, S, M, src, q, pick, unlock, ams, cur, ask, used, mw, cu, busy, err, auto, raw0, og = "fil", onw = { sc: "*", k: "", v: "", q: "", t: "", o: false }, osv = "cal", ovs = "*", ovm = {}, tmsg, tseen = {}, mx = { k: "flow", p: "*", e: "" };
   var RF = '<div class="spool-rfid"><span>RFID</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="5" cy="19" r="1.8" fill="currentColor" stroke="none"></circle><path d="M5,14 A5,5 0 0 1 10,19"></path><path d="M5,10.5 A8.5,8.5 0 0 1 13.5,19"></path><path d="M5,7 A12,12 0 0 1 17,19"></path></svg></div>';
   var nv = function (a, b) { return a == null || a === "" ? (b == null ? "" : b) : a; };
   var r1 = function (n) { return Math.round(n * 10) / 10; };
@@ -128,7 +128,7 @@
     (w === "os" ? [[S.of, 0], [S.os, 0.5]] : [[S.of, 0.5]]).forEach(function (mp) {
       var o = mp[0] || {}, own = mp[1] === 0.5;
       Object.keys(o).forEach(function (sc) {
-        if (o[sc][k] == null) return;
+        if (!o[sc][k]) return;
         var x = opar(sc);
         if ((x.p && x.p !== pl) || (x.s && x.s !== sz) || (x.t && !tfit(x.t, t))) return;
         if (own && x.p === pl && x.s === sz && x.t === t) return;
@@ -136,11 +136,11 @@
         if (r >= br) { br = r; best = o[sc][k]; }
       });
     });
-    return best == null ? "Base Preset" : best;
+    return best == null ? "Base Preset" : isnil(best) ? "Printer's value" : best;
   }
   var oscs = function (o) { return Object.keys(o).sort(function (a, b) { var x = osc(a), y = osc(b); return x[0] - y[0] || (a < b ? -1 : 1); }); };
   var olab = function (k) { return (D && D.fsn && D.fsn[k]) || k.split("_").map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(" ").replace("Gcode", "G-code"); };
-  var SB = { q: null, vals: {}, map: {} };
+  var SB = { q: null, vals: {}, map: {}, pvals: {}, pmap: {}, proc: {} };
   var olong = function (v) { return /\\n/.test(v) || v.length > 60; };
   function oshow(v) {
     var t = String(v || "");
@@ -173,12 +173,12 @@
     if (!used) S.remaining_weight = S.initial_weight;
     if (ams) S.remaining_weight = ams.pct == null ? S.initial_weight : Math.round(S.initial_weight * ams.pct / 100);
     pick = how + ":" + (how === "mine" ? f.id : how === "cat" ? f.x : f.n);
-    S.of = cp(how === "mine" ? f.os : null); S.of0 = cp(S.of);
+    S.of = cp(how === "mine" ? f.os : null); S.of0 = cp(S.of); ovm = {};
     S.dry_days = how === "mine" && f.dd ? f.dd : ""; S.dd0 = S.dry_days;
   }
   function load() { orca.postMessage({ type: "editor" }); }
   function find(qq) { cat.busy = true; cat.q = qq; orca.postMessage({ type: "catalogue", q: qq }); }
-  function reset() { step = 0; mw = null; cu = ""; ask = ""; busy = false; err = ""; auto = null; ams = null; q = ""; pick = ""; raw0 = {}; tmsg = ""; og = "fil"; onw = { sc: "*", k: "", v: "", q: "", t: "", o: false }; osv = "cal"; }
+  function reset() { step = 0; mw = null; cu = ""; ask = ""; busy = false; err = ""; auto = null; ams = null; q = ""; pick = ""; raw0 = {}; tmsg = ""; og = "fil"; onw = { sc: "*", k: "", v: "", q: "", t: "", o: false }; osv = "cal"; ovs = "*"; ovm = {}; }
   function openAdd() { reset(); mode = "add"; S = blank(); M = null; src = "mine"; unlock = true; used = false; cur = null; fillX(); load(); draw(); }
   function openEdit(s) {
     reset();
@@ -229,7 +229,7 @@
       Object.keys(a).concat(Object.keys(b)).filter(function (x, i, z) { return z.indexOf(x) === i; }).forEach(function (sc) {
         var x = a[sc] || {}, y = b[sc] || {};
         Object.keys(x).concat(Object.keys(y).filter(function (k) { return !(k in x); })).forEach(function (k) {
-          if (x[k] !== y[k]) d.push({ k: "o:" + w + ":" + sc + "|" + k, l: slab(k) + " (" + osc(sc)[1] + ")" + tl, o: k in y ? oval(k, y[k]) : "Base Preset", n: k in x ? oval(k, x[k]) : "Removed", fil: w === "of" });
+          if ((x[k] || "") !== (y[k] || "")) d.push({ k: "o:" + w + ":" + sc + "|" + k, l: slab(k) + " (" + osc(sc)[1] + ")" + tl, o: y[k] ? oval(k, y[k]) : "Base Preset", n: x[k] ? oval(k, x[k]) : "Removed", fil: w === "of" });
         });
       });
     });
@@ -244,8 +244,8 @@
     if (id === "os") {
       if (has("bad")) return "Can't Read";
       var on = 0, oo = S[ow()] || {}, st = oo["*"] || {};
-      Object.keys(oo).forEach(function (sc) { on += Object.keys(oo[sc]).filter(function (k) { return k !== "enable_pressure_advance"; }).length; });
-      var a = TKS().filter(function (t) { return st[t.key] != null; }).map(function (t) { return TS[t.k] + " " + st[t.key]; }).slice(0, 2);
+      Object.keys(oo).forEach(function (sc) { on += Object.keys(oo[sc]).filter(function (k) { return k !== "enable_pressure_advance" && oo[sc][k] !== ""; }).length; });
+      var a = TKS().filter(function (t) { return !!st[t.key] && !isnil(st[t.key]); }).map(function (t) { return TS[t.k] + " " + st[t.key]; }).slice(0, 2);
       return a.length ? a.join(" · ") + (on > a.length ? " +" + (on - a.length) : "") : on ? plural(on, "Setting") : "None Saved";
     }
     if (id === "rev") return mode === "edit" ? (diffs().length ? diffs().length + " to Save" : "No Changes") : "Check and Add";
@@ -378,8 +378,8 @@
     var seg = function (items, on, at) { return '<div class="seg">' + items.map(function (x) { return '<button data-' + at + '="' + esc(x[0]) + '" class="' + (on === x[0] ? "on" : "") + '">' + esc(x[1]) + '</button>'; }).join("") + '</div>'; };
     var cell = function (sz, c) {
       c = tjoin(mx.e, c);
-      var v = mget(o, mx.p, sz, c, t.key), ch = M && v !== mget(M[w], mx.p, sz, c, t.key);
-      return '<div class="in' + (ch ? " chg" : "") + '"><input data-m="' + esc(sz + "|" + c) + '" value="' + esc(v) + '" placeholder="' + esc(mfb(w, mx.p, sz, c, t.key)) + '"></div>';
+      var v = mget(o, mx.p, sz, c, t.key), ch = M && v !== mget(M[w], mx.p, sz, c, t.key), nl = isnil(v);
+      return '<div class="in' + (ch ? " chg" : "") + '"><input data-m="' + esc(sz + "|" + c) + '" value="' + esc(nl ? "" : v) + '" placeholder="' + esc(nl ? "Printer's value" : mfb(w, mx.p, sz, c, t.key)) + '"></div>';
     };
     var own = mx.e || !mboth(mx.p) ? [] : EXT.filter(function (e) {
       return Object.keys(o || {}).some(function (sc) { var x = opar(sc); return tpart(x.t)[0] === e && o[sc][t.key] != null && (mx.p === "*" ? !x.p : !x.p || x.p === mx.p.toLowerCase()); });
@@ -406,13 +406,16 @@
     }
     if (has("bad")) return h + '<div class="tm-warn"><span>' + (w === "os" ? "Spoolio can't read the OrcaSlicer Settings field in Spoolman for this spool, so it won't change it. Fix the field in Spoolman, then open this again."
       : "Spoolio can't read the OrcaSlicer Settings field in Spoolman for this filament, so it won't change it. Fix the field in Spoolman, then open this again.") + '</span></div>';
-    var oth = function (sc) { return Object.keys(o[sc]).filter(function (k) { return !tkey(k) && !(k === "enable_pressure_advance" && "pressure_advance" in o[sc] && o[sc][k] === "1"); }).sort(); };
+    var oth = function (sc) { return Object.keys(o[sc]).filter(function (k) { return !tkey(k) && !isov(k) && !(k === "enable_pressure_advance" && "pressure_advance" in o[sc] && o[sc][k] === "1"); }).sort(); };
+    var nov = Object.keys(o).reduce(function (a, sc) { return a + ovks(o[sc]).length; }, 0);
     var scs = oscs(o).filter(function (sc) { return oth(sc).length; }), n = scs.reduce(function (a, sc) { return a + oth(sc).length; }, 0);
-    h += '<div class="seg osw">' + [["cal", "Calibrated Values"], ["set", "Other Settings" + (n ? " (" + n + ")" : "")]].map(function (x) { return '<button data-ov="' + x[0] + '" class="' + (osv === x[0] ? "on" : "") + '">' + x[1] + '</button>'; }).join("") + '</div>';
+    h += '<div class="seg osw">' + [["cal", "Calibrated Values"], ["ovr", "Setting Overrides" + (nov ? " (" + nov + ")" : "")], ["set", "Other Settings" + (n ? " (" + n + ")" : "")]].map(function (x) { return '<button data-ov="' + x[0] + '" class="' + (osv === x[0] ? "on" : "") + '">' + x[1] + '</button>'; }).join("") + '</div>';
     if (osv === "cal") return h + pMx();
     sask();
+    if (osv === "ovr") return h + pOv(w, o);
     h += '<label class="fl">Add a Setting</label>' + pPick(o);
-    if (!scs.length) return h + (onw.o || onw.k ? "" : '<div class="note">Nothing saved for this filament yet, so its presets use the base preset\'s values. Pick a setting above to change it. Settings you change in OrcaSlicer can be saved here too.</div>');
+    var ovany = Object.keys(o).some(function (sc) { return ovks(o[sc]).length; });
+    if (!scs.length) return h + (onw.o || onw.k || ovany ? "" : '<div class="note">Nothing saved for this filament yet, so its presets use the base preset\'s values. Pick a setting above to change it. Settings you change in OrcaSlicer can be saved here too.</div>');
     h += '<div class="sep"></div>';
     scs.forEach(function (sc) {
       h += '<div class="xh">' + esc(osc(sc)[1]) + '</div><div class="ost">' + oth(sc).map(function (k) {
@@ -425,13 +428,95 @@
     if (scs.length > 1) h += '<div class="note">The most specific one is used: printer and nozzle size first, then nozzle size, then printer, then All Printers.</div>';
     return h;
   }
+  var isov = function (k) { var f = sdef(k); return !!f && f.p === "Setting Overrides"; };
+  var isnil = function (v) { return v != null && scell(String(v)).join() === "nil"; };
+  var ovks = function (m) { return Object.keys(m || {}).filter(function (k) { return isov(k) && m[k] !== "" && !isnil(m[k]); }); };
+  var sceq = function (a, b) { a = opar(a); b = opar(b); return a.p === b.p && a.s === b.s && a.t === b.t; };
+  function ovpick(f, x, map, vals) {
+    var all = {}, sizes = false;
+    Object.keys(map).forEach(function (p) {
+      if (x.p && p.toLowerCase() !== x.p) return;
+      var a = {};
+      Object.keys(map[p]).forEach(function (z) {
+        var v = (vals[map[p][z]] || {})[f.k];
+        if (!x.s || !z || z === x.s) a[v == null || isnil(v) ? "" : scell(v).join()] = 1;
+      });
+      if (Object.keys(a).length > 1) sizes = true;
+      Object.assign(all, a);
+    });
+    var a = Object.keys(all);
+    return { a: a, v: a.length === 1 ? a[0] : "", t: a.length > 1 ? (sizes ? "Varies by nozzle size" : "Varies by printer") : "" };
+  }
+  // What a setting is with no override: the printer's value, or the process's for ironing.
+  function ovoff(f, x) {
+    if (f.g === "Ironing") { var v = (SB.proc || {})[f.k]; return { on: false, v: v && !isnil(v) && scell(v).length === 1 ? scell(v)[0] : "", t: "", from: ["Process's value"] }; }
+    var p = ovpick(f, x, SB.pmap, SB.pvals);
+    return { on: false, v: p.v, t: p.t, from: ["Printer's value"] };
+  }
+  // What a scope gets without a value of its own.
+  function ovnow(w, o, f, sc) {
+    var x = opar(sc), best = null, br = -1;
+    (w === "os" ? [S.of, o] : [o]).forEach(function (m, i) {
+      Object.keys(m || {}).forEach(function (s) {
+        var y = opar(s);
+        if (!m[s][f.k] || (m === o && s === sc) || (y.p && y.p !== x.p) || (y.s && y.s !== x.s) || (y.t && !(x.t && tfit(y.t, x.t)))) return;
+        var r = orank(y) + i / 2;
+        if (r >= br) { br = r; best = [m[s][f.k], m === o ? osc(s)[1] : ""]; }
+      });
+    });
+    if (best) return isnil(best[0]) ? ovoff(f, x) : { on: true, v: best[0], t: "", from: best[1] ? ["Saved for", best[1]] : ["Saved for the filament"] };
+    var b = ovpick(f, x, SB.map, SB.vals);
+    if (b.a.length > 1) return { on: true, v: "", t: b.t, from: ["Base preset or printer"] };
+    return b.a[0] ? { on: true, v: b.v, t: b.t, from: ["From the base preset"] } : ovoff(f, x);
+  }
+  function pOv(w, o) {
+    // A saved scope keeps its own spelling, and one the list doesn't offer (a nozzle type) is added to it.
+    var keys = Object.keys(o), saved = keys.filter(function (sc) { return Object.keys(o[sc]).some(function (k) { return isov(k) && o[sc][k] !== ""; }); });
+    var opts = oscOpts().map(function (x) { return [keys.filter(function (sc) { return sceq(sc, x[0]); })[0] || x[0], x[1]]; });
+    saved.concat([ovs]).forEach(function (sc) { if (!opts.some(function (x) { return x[0] === sc; })) opts.push([sc, osc(sc)[1]]); });
+    var sets = ((D && D.sets) || []).filter(function (f) { return f.p === "Setting Overrides" && (shas(f) || keys.some(function (sc) { return f.k in o[sc]; })); }), grp = "";
+    var sp = function (a) { return a.map(function (x) { return '<span>' + esc(x) + '</span>'; }).join(" "); };
+    var h = '<div class="ovt"><label class="fl">Use For</label><div class="in"><select data-on="ovs">' + opts.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (ovs === x[0] ? " selected" : "") + '>' + esc(x[1]) + '</option>'; }).join("") + '</select></div></div>' +
+      '<div class="note">Tick a setting to override it for this filament, as in OrcaSlicer. Unticked settings show the value they use now.</div><div class="sep"></div>';
+    sets.forEach(function (f) {
+      if (f.g !== grp) { h += (grp ? "</div>" : "") + '<div class="xh">' + esc(f.g) + '</div><div class="ost">'; grp = f.g; }
+      var own = (o[ovs] || {})[f.k], has = own != null, inh = ovnow(w, o, f, ovs), on = has ? !isnil(own) : inh.on;
+      var now = has && !on ? ovoff(f, opar(ovs)) : inh, v = on && has ? own : now.v, ch = M && M[w] && (M[w][ovs] || {})[f.k] !== own;
+      var num = f.t !== "bool" && f.t !== "enum";
+      var list = on && [v, inh.v, ((M && M[w] && M[w][ovs]) || {})[f.k] || ""].some(function (x) { return scell(x).length > 1; });
+      var why = !on || !has ? now.from : own === "" ? ["Set a value to save this"] : list ? [num ? "One value per nozzle, separated by commas" : "Varies by nozzle"] : [];
+      var at = 'data-o="' + esc(ovs + "|" + f.k) + '"' + (f.t === "bool" ? "" : ' aria-label="' + esc(f.l) + '"') + (list && num ? ' data-list="1"' : "") + (on && !has && now.t ? ' placeholder="' + esc(now.t) + '"' : "");
+      h += '<div class="osr ovr' + (on ? " on" : "") + (ch ? " chg" : "") + '"><input type="checkbox" id="ov-' + f.k + '" data-a="ov-tick" data-k2="' + f.k + '"' + (on ? " checked" : "") + '>' +
+        '<div class="osl"><label for="ov-' + f.k + '">' + esc(f.l) + '</label>' + (why.length ? '<small>' + sp(why) + (on && !has && !num && now.t ? " · " + sp([now.t]) : "") + '</small>' : "") + '</div>' +
+        (on ? sctl(f, v, at) : '<div class="in"><input disabled aria-label="' + esc(f.l) + '" value="' + esc(v ? sval(f, v).split(" / ").map(T).join(" / ") : T(now.t || "N/A")) + '"></div>') +
+        (has && inh.on ? '<button class="osx" data-a="ov-rm" data-k2="' + f.k + '" title="Remove">&#x2715;</button>' : "<span></span>") + '</div>';
+    });
+    if (grp) h += "</div>";
+    var more = oscs(o).filter(function (sc) { return sc !== ovs && ovks(o[sc]).length; });
+    if (more.length) h += '<div class="note"><span>Overrides are also saved for:</span> ' + more.map(function (sc) { return '<b>' + esc(osc(sc)[1]) + '</b> (' + ovks(o[sc]).length + ')'; }).join(", ") + '</div>';
+    return h;
+  }
+  function ovclick(a, k) {
+    var w = ow(), o = S[w] = S[w] || {}, f = sdef(k), id = w + "|" + ovs + "|" + k, own = (o[ovs] || {})[k], inh = ovnow(w, o, f, ovs);
+    var put = function (v) {
+      if (v != null) (o[ovs] = o[ovs] || {})[k] = v;
+      else if (o[ovs]) { delete o[ovs][k]; if (!Object.keys(o[ovs]).length) delete o[ovs]; }
+    };
+    if (a === "ov-rm") { delete ovm[id]; put(null); }
+    else if (own != null ? !isnil(own) : inh.on) { ovm[id] = own; put(inh.on ? "nil" : null); }
+    else {
+      // Ticking again brings back what was typed or saved before, as OrcaSlicer does.
+      var was = id in ovm ? ovm[id] : ((M && M[w] && M[w][ovs]) || {})[k];
+      put(was != null && !isnil(was) ? was : inh.on ? null : inh.v);
+    }
+  }
   var sdef = function (k) { return ((D && D.sets) || []).filter(function (x) { return x.k === k; })[0]; };
   var slab = function (k) { var f = sdef(k); return f ? f.l : olab(k); };
   var sdec = function (v) { var m = /^"((?:[^"\\]|\\.)*)"$/.exec(v); return m ? m[1].replace(/\\(.)/g, function (_, c) { return c === "n" ? "\n" : c === "r" ? "" : c; }) : /["\\;]/.test(v) ? null : v; };
   function sput(k, v) {
     var f = sdef(k), t = f && f.t;
     if (t === "text") return v === "" ? "" : '"' + v.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n") + '"';
-    return t === "pct" && v.trim() !== "" ? v.trim().replace("%", "") + "%" : v;
+    return t === "pct" && v.trim() !== "" ? v.split(",").map(function (c) { c = c.trim().replace("%", ""); return c && c !== "nil" ? c + "%" : c; }).join(",") : v;
   }
   var scell = function (v) { var a = v.replace(/"/g, "").split(/[,;]/).map(function (x) { return x.trim(); }); return a.every(function (x) { return x === a[0]; }) ? a.slice(0, 1) : a; };
   function sval(f, v) {
@@ -440,7 +525,7 @@
       return n ? n + (n === 1 ? " line" : " lines") : "Empty";
     }
     return scell(v).map(function (c) {
-      if (c === "nil" || c === "") return "Printer's value";
+      if (c === "nil" || c === "") return f.g === "Ironing" ? "Process's value" : "Printer's value";
       if (f.t === "bool") return c === "1" ? "On" : "Off";
       if (c === "-1") return "Auto";
       if (f.t === "enum") return c.replace(/ Lift$/, "");
@@ -466,7 +551,7 @@
   function sask() {
     var q = [S.material, S.vendor, S.name].join("|");
     if (SB.q === q) return;
-    SB = { q: q, vals: {}, map: {} };
+    SB = { q: q, vals: {}, map: {}, pvals: {}, pmap: {}, proc: {} };
     orca.postMessage({ type: "os_base", q: q, fil: { material: S.material, vendor: { name: S.vendor }, name: S.name } });
   }
   // G-code starts from the base preset's own, since a saved one replaces it.
@@ -486,18 +571,20 @@
   }
   var T = window.__spoolioT || function (x) { return x; };
   function pPick(o) {
-    var f = sdef(onw.k), S0 = ((D && D.sets) || []).filter(shas), q = onw.q.trim().toLowerCase(), h;
+    var f = sdef(onw.k), S0 = ((D && D.sets) || []).filter(function (x) { return x.p !== "Setting Overrides" && shas(x); }), q = onw.q.trim().toLowerCase(), h;
     h = '<button class="pkb' + (onw.o ? " op" : "") + '" data-a="pk"><span' + (f ? "" : ' class="ph"') + '>' + esc(f ? f.l : "Choose a setting…") + '</span><i></i></button>';
     if (onw.o) {
       var tabs = S0.reduce(function (a, x) { if (a.indexOf(x.p) < 0) a.push(x.p); return a; }, []), ws = q.split(/\s+/);
       var hit = S0.filter(function (x) { var t = [x.l, T(x.l), x.g, T(x.g), x.k].join(" ").toLowerCase(); return (q || !onw.t || x.p === onw.t) && ws.every(function (w) { return t.indexOf(w) >= 0; }); });
       var last = "", all = o["*"] || {};
+      var moved = q && ((D && D.sets) || []).some(function (x) { var t = [x.l, T(x.l), x.g, T(x.g), x.k].join(" ").toLowerCase(); return x.p === "Setting Overrides" && shas(x) && ws.every(function (w) { return t.indexOf(w) >= 0; }); });
+      var go = moved ? '<button class="pki" data-ov="ovr"><span>Setting Overrides</span><small>Retraction, z-hop, wipe and ironing have their own tab</small></button>' : "";
       return h + '<div class="pkp"><div class="in"><input data-on="q" placeholder="Search, e.g. fan or temperature" value="' + esc(onw.q) + '"></div>' +
         '<div class="pkt">' + [""].concat(tabs).map(function (t) { return '<button data-pt="' + esc(t) + '" class="' + (!q && onw.t === t || q && !t ? "on" : "") + '">' + esc(t || "All") + '</button>'; }).join("") + '</div>' +
         '<div class="pkl">' + (hit.map(function (x) {
           var g = x.p + x.g, hd = g !== last ? '<div class="pkg">' + (q || !onw.t ? '<span>' + esc(x.p) + '</span> · ' : "") + '<span>' + esc(x.g) + '</span></div>' : ""; last = g;
           return hd + '<button class="pki" data-pk="' + x.k + '"><span>' + esc(x.l) + '</span><small>' + (all[x.k] != null ? '<b>Saved</b> <span>' + esc(sval(x, all[x.k])) + '</span>' : snow(x, "*")) + '</small></button>';
-        }).join("") || '<div class="pkn">No setting matches your search.</div>') + '</div></div>';
+        }).join("") + go || '<div class="pkn">No setting matches your search.</div>') + '</div></div>';
     }
     if (!f) return h;
     var now = snow(f, onw.sc);
@@ -553,7 +640,7 @@
   var NUM = ["initial_weight", "spool_weight", "remaining_weight", "price", "diameter", "density", "ext", "bed", "dry_days"];
   function keep(fn) {
     var a = document.activeElement, sel = null, pos = a && a.selectionStart, raw = a && a.value;
-    if (a && a.dataset) { if (a.dataset.k) sel = '[data-k="' + a.dataset.k + '"]'; else if (a.dataset.x) sel = '[data-x="' + a.dataset.x + '"]'; else if (a.dataset.q) sel = '[data-q="1"]'; else if (a.dataset.m) sel = 'input[data-m="' + CSS.escape(a.dataset.m) + '"]'; else if (a.dataset.o) sel = ':is(input,textarea)[data-o="' + CSS.escape(a.dataset.o) + '"]'; else if (a.dataset.on) sel = ':is(input,textarea)[data-on="' + a.dataset.on + '"]'; }
+    if (a && a.dataset) { if (a.dataset.k) sel = '[data-k="' + a.dataset.k + '"]'; else if (a.dataset.x) sel = '[data-x="' + a.dataset.x + '"]'; else if (a.dataset.q) sel = '[data-q="1"]'; else if (a.dataset.m) sel = 'input[data-m="' + CSS.escape(a.dataset.m) + '"]'; else if (a.dataset.o) sel = ':is(input,textarea)[data-o="' + CSS.escape(a.dataset.o) + '"]'; else if (a.dataset.on) sel = ':is(input,textarea' + (a.dataset.on === "ovs" ? ",select" : "") + ')[data-on="' + a.dataset.on + '"]'; else if (a.dataset.k2) sel = '[data-k2="' + a.dataset.k2 + '"]'; }
     fn(); draw();
     if (sel) {
       var b = pc.querySelector(sel);
@@ -569,11 +656,12 @@
     if (d.ov) { osv = d.ov; draw(); }
     if (d.pt != null) { onw.t = d.pt; onw.q = ""; draw(); }
     if (d.pk) { onw.k = d.pk; onw.v = sraw(d.pk); onw.o = false; draw(); }
-    if (d.bv) { if (d.on) onw.v = d.bv; else if (d.o) { var i = d.o.indexOf("|"); S[ow()][d.o.slice(0, i)][d.o.slice(i + 1)] = d.bv; } draw(); }
+    if (d.bv) { if (d.on) onw.v = d.bv; else if (d.o) oput(d.o, d.bv); draw(); }
   });
+  function oput(at, v) { var i = at.indexOf("|"), o = S[ow()] = S[ow()] || {}, sc = at.slice(0, i); (o[sc] = o[sc] || {})[at.slice(i + 1)] = v; }
   function nf(d) {
     var sk = d.on === "v" ? onw.k : d.o ? d.o.slice(d.o.indexOf("|") + 1) : "", sf = sk && sdef(sk);
-    if (sf) return sf.t === "int" ? "i" : sf.t === "num" || sf.t === "pct" ? "d" : "";
+    if (sf) return d.list ? "l" : sf.t === "int" ? "i" : sf.t === "num" || sf.t === "pct" ? (/restart_extra/.test(sk) ? "-d" : "d") : "";
     if (d.k === "usedg") return "-d";
     if (d.k) return d.k === "mw" || NUM.indexOf(d.k) >= 0 ? (INT.indexOf(d.k) >= 0 ? "i" : "d") : "";
     if (d.m) return "d";
@@ -582,6 +670,7 @@
   }
   function nclean(v, k) {
     if (k === "r") return v.replace(/,/g, ".").replace(/[^0-9. \-]/g, "");
+    if (k === "l") return v.replace(/[^0-9.,%\-nil ]/g, "");
     var neg = k.charAt(0) === "-" && /^\s*-/.test(v), i = k.slice(-1) === "i";
     v = v.replace(i ? /[^0-9]/g : /[^0-9.,]/g, "").replace(/,/g, ".");
     var j = v.indexOf(".");
@@ -610,12 +699,12 @@
       }
       if (d.m) { var mi = d.m.indexOf("|"); mset(S[ow()] = S[ow()] || {}, mx.p, d.m.slice(0, mi), d.m.slice(mi + 1), TX[mx.k], t.value.trim()); }
       if (d.x) { var f = fields().filter(function (x) { return x.key === d.x; })[0]; if (f) S.extra[d.x] = xval(f, t.value); }
-      if (d.o) { var oi = d.o.indexOf("|"), om = S[ow()][d.o.slice(0, oi)]; if (om) om[d.o.slice(oi + 1)] = sput(d.o.slice(oi + 1), t.value); }
+      if (d.o) oput(d.o, sput(d.o.slice(d.o.indexOf("|") + 1), t.value));
       if (d.on) onw[d.on] = d.on === "v" ? sput(onw.k, t.value) : t.value;
       if (d.q) { q = t.value; if (src === "cat") { clearTimeout(ct); ct = setTimeout(function () { ct = null; find(q); keep(function () {}); }, 350); } }
     });
   });
-  pc.addEventListener("change", function (e) { var d = e.target.dataset; if (d.x && e.target.tagName === "SELECT") { S.extra[d.x] = e.target.value; draw(); } if (d.on === "sc") { onw.sc = e.target.value; draw(); } else if (d.on === "v" && e.target.tagName === "SELECT") { onw.v = e.target.value; draw(); } else if (d.o && e.target.tagName === "SELECT") { var i = d.o.indexOf("|"); S[ow()][d.o.slice(0, i)][d.o.slice(i + 1)] = e.target.value; draw(); } });
+  pc.addEventListener("change", function (e) { var d = e.target.dataset; if (d.x && e.target.tagName === "SELECT") { S.extra[d.x] = e.target.value; draw(); } if (d.on === "ovs") { keep(function () { ovs = e.target.value; }); } else if (d.on === "sc") { onw.sc = e.target.value; draw(); } else if (d.on === "v" && e.target.tagName === "SELECT") { onw.v = e.target.value; draw(); } else if (d.o && e.target.tagName === "SELECT") { oput(d.o, e.target.value); draw(); } });
   function done() { pc.hidden = true; pc.innerHTML = ""; ask = ""; cur = null; mode = null; }
   function close() {
     if (busy) return;
@@ -623,6 +712,18 @@
     if (!dirty) return done();
     ask = '<h4>' + (mode === "edit" ? "Discard " + n + (n === 1 ? " Change" : " Changes") + "?" : "Discard This Spool?") + '</h4><p>' + (mode === "edit" ? "Your edits to " + esc(M.name) + " haven't been saved to Spoolman." : "The spool hasn't been added to Spoolman yet.") +
       '</p><div class="row"><button class="sb" data-a="stay">Keep Editing</button><button class="sb amb" data-a="drop">Discard</button></div>'; draw();
+  }
+  // An emptied cell takes the printer's value, so the other nozzles keep their places. A half typed comma goes.
+  function tidy(w, m) {
+    var cells = function (v) { return String(v || "").split(",").map(function (x) { return x.trim(); }); };
+    Object.keys(m || {}).forEach(function (sc) {
+      Object.keys(m[sc]).forEach(function (k) {
+        if (!isov(k) || m[sc][k].indexOf(",") < 0) return;
+        var a = cells(m[sc][k]), n = Math.max(cells(((M && M[w] && M[w][sc]) || {})[k]).length, cells(ovnow(w, m, sdef(k), sc).v).length);
+        while (a.length > n && a[a.length - 1] === "") a.pop();
+        m[sc][k] = a.join("") ? a.map(function (x) { return x || "nil"; }).join(",") : "";
+      });
+    });
   }
   function save() {
     if (busy) return;
@@ -654,6 +755,7 @@
     }
     if (ofs()) {
       var b0 = M || { of: S.of0 || {}, os: {} };
+      tidy("of", S.of); tidy("os", S.os);
       if (JSON.stringify(S.of) !== JSON.stringify(b0.of)) (msg.os = msg.os || {}).fil = S.of;
       if (perSp() && JSON.stringify(S.os) !== JSON.stringify(b0.os || {})) (msg.os = msg.os || {}).spool = S.os;
     }
@@ -767,6 +869,7 @@
       if (!/^[a-z0-9_]+$/.test(nk) || nv2 === "") return;
       (S[ow()][onw.sc] = S[ow()][onw.sc] || {})[nk] = nv2; onw.k = ""; onw.v = ""; onw.sc = "*"; draw(); return;
     }
+    if (a === "ov-tick" || a === "ov-rm") { ovclick(a, d.k2); keep(function () {}); return; }
     if (a === "tune-orca") { tmsg = "Reading OrcaSlicer…"; draw(); orca.postMessage({ type: "tune_orca" }); }
     if (a === "fs-save" || a === "fs-never") { orca.postMessage({ type: "fs_apply", pick: fsP, never: a === "fs-never" }); pc.hidden = true; pc.innerHTML = ""; pc.fs = null; if (a === "fs-save") toast("Saving to Spoolman…"); }
     if (a === "fs-later") { pc.hidden = true; pc.innerHTML = ""; pc.fs = null; }
@@ -788,7 +891,7 @@
       if (mode) keep(fillX);
     } else if (m.type === "os_base") {
       if (m.q !== SB.q) return;
-      SB.vals = m.vals || {}; SB.map = m.map || {};
+      SB.vals = m.vals || {}; SB.map = m.map || {}; SB.pvals = m.pvals || {}; SB.pmap = m.pmap || {}; SB.proc = m.proc || {};
       if (mode) keep(function () {});
     } else if (m.type === "catalogue") {
       if (m.q !== cat.q) return;

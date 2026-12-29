@@ -475,9 +475,9 @@ def set_values(f: dict) -> dict:
     """What a filament's base presets hold for each setting in Edit Spool. On OrcaSlicer's own thread only."""
     api = _papi()
     if not api or not _snap["ok"]:
-        return {"vals": {}, "map": {}}
+        return {"vals": {}, "map": {}, "pvals": {}, "pmap": {}, "proc": {}}
     c = parse_presets(cfg().get("presets"))
-    bases, vals, pmap = _snap["bases"], {}, {}
+    bases, vals, pmap, prm = _snap["bases"], {}, {}, {}
     pick = c["bases"].get(_mtype(f.get("material"), {b["t"] for b in bases}, c["sfx"]), "") if c["base"] == "pick" else ""
     for p in printers_cfg():
         x = c["printers"].get(p["id"], {})
@@ -487,11 +487,47 @@ def set_values(f: dict) -> dict:
             continue
         bk, bs = _size_bases(bases, f, nz, pick, c["sfx"], base)
         pmap[p["name"]] = bs or dict.fromkeys(bk, base)
+        prm[p["name"]] = {sz: cp[0] for sz, cp in bk.items()}
     for b in {b for m in pmap.values() for b in m.values()}:
         have = _snap["vals"].setdefault(b, {})
         _read_vals(api[0], b, [s["k"] for s in SETS if s["k"] not in have], have)
         vals[b] = {s["k"]: str(have[s["k"]]) for s in SETS if have.get(s["k"]) is not None}
-    return {"vals": vals, "map": pmap}
+    return {"vals": vals, "map": pmap, "pvals": _printer_vals(api[0], prm), "pmap": prm, "proc": _proc_vals(api[0])}
+
+
+def _printer_vals(pb, prm: dict) -> dict:
+    """What the printer presets hold for the settings a filament can override. prm is edited to use the
+    selected printer preset where it's one of these."""
+    keys = [s["k"] for s in SETS if s["p"] == "Setting Overrides" and s["g"] != "Ironing"]
+    try:
+        sel = pb.printers.selected_preset_name()
+        par = _ppar(pb).get(sel, sel)
+    except Exception:
+        sel = par = ""
+    out: dict = {}
+    for m in prm.values():
+        for sz, n in m.items():
+            if _nsz(sel) == sz and par == n:
+                m[sz] = n = sel
+            if n in out:
+                continue
+            try:
+                p = pb.printers.find_preset(n)
+                got = {k: p.config_value(k.removeprefix("filament_")) for k in keys} if p else {}
+            except Exception:
+                got = {}
+            out[n] = {k: str(v) for k, v in got.items() if v is not None}
+    return out
+
+
+def _proc_vals(pb) -> dict:
+    """The selected process preset's ironing values, which an ironing override replaces."""
+    try:
+        p = pb.prints.edited_preset()
+        got = {s["k"]: p.config_value(s["k"].removeprefix("filament_")) for s in SETS if s["g"] == "Ironing"}
+    except Exception:
+        return {}
+    return {k: str(v) for k, v in got.items() if v is not None}
 
 
 def _kg_cost(sp: dict, f: dict):

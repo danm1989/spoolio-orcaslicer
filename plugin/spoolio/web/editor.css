@@ -208,6 +208,10 @@
   #pc .pkn { padding: 16px 12px; color: var(--orca-muted); font-size: 12.5px; }
   #pc .pkf { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; margin-top: 12px; }
   #pc .pkf .sb { padding-top: 9px; padding-bottom: 9px; }
+  #pc .ovt { display: grid; grid-template-columns: max-content minmax(0, 260px); gap: 10px; align-items: center; margin-bottom: 8px; } #pc .ovt .fl { margin: 0; }
+  #pc .osr.ovr { grid-template-columns: 18px minmax(0, 1.3fr) minmax(0, 1fr) 24px; } #pc .osr.ovr > input { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--orca-accent); }
+  #pc .osr.ovr .osb { justify-self: start; }
+  #pc .osr.ovr .osl label { display: block; cursor: pointer; }
   #pc .osr.wide { grid-template-columns: minmax(0, 1fr) 28px; } #pc .osr.wide textarea { grid-column: 1 / -1; grid-row: 2; }
   #pc textarea.code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; resize: vertical; white-space: pre; overflow-x: auto; }
   #pc .pkf.wide { grid-template-columns: minmax(0, 1fr) auto; } #pc .pkf.wide > div:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
