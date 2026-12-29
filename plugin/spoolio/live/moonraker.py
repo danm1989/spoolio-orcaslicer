@@ -93,13 +93,16 @@ def mr_apply(pid: str, link: dict, status: dict, extra: dict) -> None:
     est, took = _num(meta.get("estimated_time")), _num(ps.get("print_duration")) or 0
     left = est - took if est else (took / (pct / 100) - took if pct >= 1 else None)
     action = str((mmu or {}).get("action") or "")
+    # Happy Hare's bypass, gate -2, feeds from a spool beside the MMU.
+    at = _int(mmu.get("gate")) if mmu else -1
     hh = str((mmu or {}).get("spoolman_support") or "off").lower()
     net_put(pid, link, MR_STATES.get(str(ps.get("state") or "").lower(), "IDLE"), pct, Path(file).stem, file, left,
             extra.get("job") or "", gates=_mr_gates(mmu) if mmu else None, active=extra.get("spool"),
             books=bool(extra.get("sm") and (extra.get("spool") or hh in ("push", "pull"))),
             layer=info.get("current_layer"), layers=info.get("total_layer"),
             tool=_int((mmu or {}).get("tool")) if mmu else _mr_tool(th.get("extruder")),
-            gate=_int(mmu.get("gate")) if mmu else -1, stage=action if action and action.lower() != "idle" else None,
+            gate=at, stage=action if action and action.lower() != "idle" else None,
+            holder={} if mmu else None, src="ext" if at == -2 else "mms" if at >= 0 else None,
             past=extra.get("past"),
             xmap=[_int(h) for h in xmap] if isinstance(xmap, list) and xmap else None)
 
@@ -191,7 +194,20 @@ def mr_fetch_job(link: dict, job: dict) -> list[dict] | None:
 
 
 def _mr_loaded(state: dict) -> list[dict]:
-    """Trays in tool order: Happy Hare gates, else the MMU or toolheads set up by hand."""
+    """The trays in tool order, then the external spool holder beside a CFS, MMU or material station."""
+    trays, holder = _mr_slots(state), state.get("holder")
+    if holder is None:
+        return trays
+    cfg = printer_by_id(state.get("link")) or {}
+    sid = next((u["slots"][0] for u in cfg.get("units", []) if u["kind"] == "ext"), None)
+    if cfg.get("no_ext"):
+        sid = None
+    return trays + [dict(holder, key=254, ext=True, spare=True, at="External Spool",
+                         spool_id=_int(sid) if sid else None)]
+
+
+def _mr_slots(state: dict) -> list[dict]:
+    """Happy Hare gates, else the CFS, MMU or toolheads set up by hand."""
     cfg = printer_by_id(state.get("link"))
     units = {u["kind"]: u["slots"] for u in (cfg or {}).get("units", [])}
     if state.get("gates"):

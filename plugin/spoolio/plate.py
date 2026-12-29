@@ -437,6 +437,7 @@ def heads_fill(slots: list[dict], preset: str, pid: str = "") -> dict | None:
         gates = [dict(g) for g in st.get("gates") or []]
         busy = (st.get("prog") or {}).get("gcode_state") in LIVE_STATES
     hh = bool(gates)
+    held = set() if p.get("no_ext") else {x for u in p["units"] if u["kind"] == "ext" for x in u["slots"] if x}
     unit = None if hh else next((u for u in p["units"] if u["kind"] == "mmu"), None) or \
         next((u for u in p["units"] if u["kind"] == "tool"), None)
     out = {"preset": preset, "printer": p["id"], "time": time.strftime("%H:%M"), "rows": []}
@@ -445,12 +446,20 @@ def heads_fill(slots: list[dict], preset: str, pid: str = "") -> dict | None:
         if json.dumps(cfg) != was:
             save_printers(cfg)
         if hh:
-            return hh_remap(out, p["id"], slots, gates, spools, busy)
+            return hh_remap(out, p["id"], slots, gates, spools, busy, held)
         return dict(out, error="unit" if unit is None else "spools")
     placed: set[str] = set()
     for i, slot in enumerate(slots[:len(unit["slots"])]):
         ids = [str(x["id"]) for x in match_spools(slot, spools) if str(x["id"]) not in placed]
         cur = unit["slots"][i]
+        row = {"n": i, "kind": unit["kind"], "colour": slot["colour"],
+               "name": slot["preset"].split("@")[0].strip() or slot["material"]}
+        ext = held.intersection(ids)
+        if cur not in ids and ext:
+            held -= ext
+            placed |= ext
+            out["rows"].append(dict(row, kind="ext", state="kept", count=1))
+            continue
         state = "kept" if cur in ids else "set" if len(ids) == 1 else "pick" if ids else "none"
         if state == "set":
             for q in cfg:
@@ -459,15 +468,15 @@ def heads_fill(slots: list[dict], preset: str, pid: str = "") -> dict | None:
             unit["slots"][i] = ids[0]
         if state in ("set", "kept"):
             placed.add(unit["slots"][i])
-        out["rows"].append({"n": i, "kind": unit["kind"], "state": state, "count": len(ids), "colour": slot["colour"],
-                            "name": slot["preset"].split("@")[0].strip() or slot["material"]})
+        out["rows"].append(dict(row, state=state, count=len(ids)))
     if json.dumps(cfg) != was:
         save_printers(cfg)
     log.info("Filled %s from the slice: %s", unit["kind"], ", ".join(f"{r['n']} {r['state']}" for r in out["rows"]))
     return out
 
 
-def hh_plan(slots: list[dict], gates: list[dict], spools: list[dict] | None) -> tuple[list[dict], dict]:
+def hh_plan(slots: list[dict], gates: list[dict], spools: list[dict] | None,
+            held: set = frozenset()) -> tuple[list[dict], dict]:
     """The Happy Hare gate each sliced tool should use: its spool, else its filament, else material and colour."""
     ttg = {t: g for g, x in enumerate(gates) for t in x.get("tools") or []}
     per = parse_presets(cfg().get("presets"))["per"] == "spool"
@@ -488,6 +497,8 @@ def hh_plan(slots: list[dict], gates: list[dict], spools: list[dict] | None) -> 
         else:
             ids = {sp["id"] for sp in match_spools(slot, spools)} if spools else set()
         hit = [g for g in full if gates[g]["spool_id"] in ids]
+        if not hit and held.intersection(map(str, ids)):
+            continue
         if not hit:
             def near(g: dict) -> bool:
                 d = colour_diff(slot["colour"], g["tray_color"])
@@ -504,9 +515,10 @@ def hh_plan(slots: list[dict], gates: list[dict], spools: list[dict] | None) -> 
     return rows, new
 
 
-def hh_remap(out: dict, pid: str, slots: list[dict], gates: list[dict], spools, busy: bool) -> dict:
+def hh_remap(out: dict, pid: str, slots: list[dict], gates: list[dict], spools, busy: bool,
+             held: set = frozenset()) -> dict:
     """Point each sliced tool at the Happy Hare gate holding its filament."""
-    rows, new = hh_plan(slots, gates, spools)
+    rows, new = hh_plan(slots, gates, spools, held)
     out.update(hh=True, rows=rows)
     if not any(r["state"] == "set" for r in rows):
         return out

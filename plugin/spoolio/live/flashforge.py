@@ -49,6 +49,15 @@ def ff_slots(d: dict, on: int = -1) -> list[dict]:
     return slots
 
 
+def ff_holder(d: dict) -> dict | None:
+    """The spool holder beside a material station. A tool changer's holders are its toolheads."""
+    info = d.get("indepMatlInfo")
+    if not (isinstance(info, dict) and d.get("hasMatlStation") and _fnum(d.get("nozzleCnt")) == 1 and ff_slots(d)):
+        return None
+    kind = str(info.get("materialName") or "").strip()
+    return {"tray_type": kind, "tray_color": _hex6(info.get("materialColor")), "tray_sub_brands": kind}
+
+
 def ff_head(d: dict, live: bool) -> int:
     """The toolhead printing now: the slot the printer names, else the one nozzle being heated."""
     st = d.get("matlStationInfo") if isinstance(d.get("matlStationInfo"), dict) else {}
@@ -93,12 +102,16 @@ def ff_apply(pid: str, link: dict, d: dict, run: dict) -> None:
     file = str(d.get("printFileName") or "") if gs != "IDLE" else ""
     pct = _fnum(d.get("printProgress")) or 0
     pct = 100 if gs == "FINISH" else max(0, min(100, round(pct * 100 if pct <= 1 else pct)))
-    head = ff_head(d, live)
+    head, holder, src = ff_head(d, live), ff_holder(d), None
+    if holder is not None:
+        # No station slot in use means the print feeds from outside it.
+        slot = int(_fnum((d.get("matlStationInfo") or {}).get("currentSlot")) or 0)
+        head, src = slot - 1, "mms" if slot > 0 else "ext"
     layer, layers = (_fnum(d.get("printLayer")), _fnum(d.get("targetPrintLayer"))) if gs != "IDLE" else (None, None)
     # No job id: the printer has none, so a print is known by its file.
     net_put(pid, link, gs, pct, ff_name(file), file, _fnum(d.get("estimatedTime")) if live else None, "",
             layer=int(layer) if layer else None, layers=int(layers) if layers else None,
-            tool=head, cfs=ff_slots(d, head))
+            tool=head, cfs=ff_slots(d, head), holder=holder, src=src)
 
 
 def ff_session(pid: str, link: dict, stop: threading.Event) -> None:

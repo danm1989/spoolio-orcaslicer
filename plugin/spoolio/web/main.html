@@ -486,9 +486,15 @@
   .linkform input { background: var(--orca-bg); color: var(--orca-fg); border: 1px solid var(--orca-border); border-radius: 6px; padding: 8px 10px; font: inherit; font-size: 13px; }
   .linkform input:focus { outline: none; border-color: var(--orca-accent); }
   .linkform .bar { display: flex; gap: 8px; }
+  .linkform label.ext-opt { flex-basis: 100%; flex-direction: row; align-items: center; gap: 8px; color: var(--orca-fg); cursor: pointer; }
+  .linkform .ext-opt input { margin: 0; padding: 0; accent-color: var(--orca-accent); }
+  .linkform .ext-hint { flex-basis: 100%; margin: -4px 0 0; }
+  .ams-grid.sides { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ext-side { font-size: 12px; font-weight: 700; margin-bottom: 8px; }
   .sbtn.primary, .sbtn.primary:hover { background: var(--orca-accent); color: var(--orca-accent-fg); border-color: var(--orca-accent); }
   @media (max-width: 360px) { .spool-top { flex-wrap: wrap; } .spool-weight { flex-shrink: 1; flex-wrap: wrap; min-width: 0; } }
   @media (max-width: 760px) { .ams-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 420px) { .ams-grid.sides, .ams-grid.solo { grid-template-columns: minmax(0, 1fr); } }
 </style>
 </head>
 <body>
@@ -636,7 +642,7 @@
     let liveData = { status: "off", printers: [] };
     let liveKey = "";
     let picking = null;
-    const KINDS = { ams: 4, ht: 1, ext: 1, mmu: 4, tool: 1 };
+    const KINDS = { ams: 4, ht: 1, ext: 2, mmu: 4, tool: 1 };
     const RANK = { ams: 0, ht: 1, ext: 2, mmu: 3, tool: 4 };
     const GROW = { mmu: 16, tool: 8 };
     const NET = { klipper: "Moonraker", prusalink: "PrusaLink", octoprint: "OctoPrint", creality: "Creality Print", flashforge: "Flashforge" };
@@ -804,7 +810,8 @@
         const chip = !r.spool ? '<span class="u-chip warn">Not Identified</span>' : pick !== String(r.spool) ? "" :
           r.how === "rfid" ? '<span class="u-chip">Matched by RFID</span>' : r.how === "gate" ? '<span class="u-chip">Matched by Gate</span>' :
           r.how === "tool" ? '<span class="u-chip">Set on Toolhead</span>' : r.how === "cfs" ? '<span class="u-chip">Set in CFS Slot</span>' :
-          r.how === "pin" ? '<span class="u-chip">Set in AMS Slot</span>' : "";
+          r.how !== "pin" ? "" : /External Spool$/.test(r.where || "") ? '<span class="u-chip">Set on External Spool</span>' :
+          '<span class="u-chip">Set in AMS Slot</span>';
         who = '<select data-usage="spool">' + opts.replace('value="' + esc(pick) + '"', 'value="' + esc(pick) + '" selected') + '</select>' + chip;
       }
       const input = r.state === "booked" ? "" : '<input class="u-g" data-usage="grams" type="number" min="0" step="0.1" value="' + esc(grams) + '"> g';
@@ -1030,6 +1037,11 @@
       return "Connecting to " + esc(p.ip) + "...";
     }
 
+    function extTick(p) {
+      return '<label class="ext-opt"><input type="checkbox" data-f="ext"' + (p.no_ext ? "" : " checked") + '><span>Show External Spool</span></label>' +
+        '<div class="ams-note ext-hint">Prints from a hidden external spool aren&#39;t booked to a spool.</div>';
+    }
+
     function linkForm(p) {
       const t = p.draft || p.type || "bambu";
       const seg = '<div class="lseg"><span>Printer Type</span><div class="kseg">' + [["bambu", "Bambu Lab"], ["klipper", "Klipper (Moonraker)"], ["prusalink", "PrusaLink"], ["octoprint", "OctoPrint"], ["creality", "Creality Print"], ["flashforge", "Flashforge"]].map(function (x) {
@@ -1062,7 +1074,7 @@
       if (t === "creality") {
         return '<div class="linkform" data-t="creality">' + seg +
           '<label>Printer Address<input data-f="ip" value="' + esc(ip) + '" placeholder="192.168.1.80" autocomplete="off"></label>' +
-          bar + test + note("For Creality K1 and K2 printers on stock firmware. The address is on the printer&#39;s screen under Settings > Network. " +
+          (t === p.type && (p.no_ext || (liveByLink(p.id) || {}).ext) ? extTick(p) : "") + bar + test + note("For Creality K1 and K2 printers on stock firmware. The address is on the printer&#39;s screen under Settings > Network. " +
           "Spoolio only reads from the printer and never sends G-code. If your printer is rooted and runs Moonraker, choose Klipper (Moonraker) instead.") + '</div>';
       }
       if (t === "flashforge") {
@@ -1070,20 +1082,21 @@
           '<label>Printer Address<input data-f="ip" value="' + esc(ip) + '" placeholder="192.168.1.90" autocomplete="off"></label>' +
           '<label>Serial Number<input data-f="serial" value="' + esc(t === p.type ? p.serial || "" : "") + '" placeholder="Starts with SN" autocomplete="off"></label>' +
           '<label>Check Code<input data-f="code" type="password" autocomplete="off" placeholder="' + (saved || "Shown on the printer") + '"></label>' +
-          bar + test + note("For Flashforge printers on stock firmware, such as the Creator 5 Pro. The address, serial number and check code are on the printer&#39;s screen in its network settings. " +
+          (t === p.type && (p.no_ext || (liveByLink(p.id) || {}).ext) ? extTick(p) : "") + bar + test + note("For Flashforge printers on stock firmware, such as the Creator 5 Pro. The address, serial number and check code are on the printer&#39;s screen in its network settings. " +
           "Spoolio keeps the check code on this computer, only reads from the printer and never sends G-code. If your printer runs Klipper firmware with Moonraker, choose Klipper (Moonraker) instead.") + '</div>';
       }
       if (t === "klipper") {
         return '<div class="linkform" data-t="klipper">' + seg +
           '<label>Moonraker Address<input data-f="ip" value="' + esc(ip) + '" placeholder="voron.local or 192.168.1.60:7125" autocomplete="off"></label>' +
           '<label>API Key<input data-f="code" type="password" autocomplete="off" placeholder="' + (saved || "Optional - only if Moonraker asks for one") + '"></label>' +
-          bar + test + note("Use the address you open Mainsail or Fluidd with. Spoolio only reads from Moonraker and never sends G-code. " +
+          (t === p.type && (p.no_ext || (liveByLink(p.id) || {}).ext) ? extTick(p) : "") + bar + test + note("Use the address you open Mainsail or Fluidd with. Spoolio only reads from Moonraker and never sends G-code. " +
           "If Moonraker is linked to Spoolman, the printer may book its own usage, so check before booking a print in Spoolio.") + '</div>';
       }
       return '<div class="linkform" data-t="bambu">' + seg +
         '<label>IP Address<input data-f="ip" value="' + esc(p.ip || "") + '" placeholder="192.168.1.50" autocomplete="off"></label>' +
         '<label>Serial Number<input data-f="serial" value="' + esc(p.serial || "") + '" placeholder="Optional - found automatically" autocomplete="off"></label>' +
         '<label>Access Code<input data-f="code" type="password" autocomplete="off" placeholder="' + (saved || "Shown on the printer") + '"></label>' +
+        extTick(p) +
         bar +
         '<div class="ams-note" style="flex-basis: 100%; margin: 0">The IP address and access code are in the printer&#39;s network settings, with LAN mode on. ' +
         'Spoolio keeps the access code on this computer and only reads from the printer.</div></div>';
@@ -1125,7 +1138,8 @@
         n[k] += 1;
         return { kind: k, rank: n[k] - 1, id: u.id, trays: u.trays, label: k === "ams" ? "AMS " + n[k] : hts > 1 ? "AMS HT " + n[k] : "AMS HT" };
       });
-      if (lv.ext) out.push({ kind: "ext", rank: 0, id: "ext", trays: [lv.ext], label: "External Spool" });
+      const ext = lv.ext || [];
+      if (ext.length) out.push({ kind: "ext", rank: 0, id: "ext", trays: ext, label: ext.length > 1 ? "External Spools" : "External Spool" });
       return out;
     }
 
@@ -1143,32 +1157,57 @@
     }
 
     function liveCell(p, set, ui, t, i, byId) {
-      if (t.rfid || t.empty) return liveCard(t);
+      if (t.rfid || t.empty && set.kind !== "ext") return liveCard(t);
       const id = ui >= 0 ? p.units[ui].slots[i] : null;
-      const where = ' data-p="' + esc(p.id) + '" data-s="' + i + '"';
+      const ext = set.kind === "ext";
+      const where = ' data-p="' + esc(p.id) + '" data-s="' + i + '"' + (ext && set.trays.length === 1 ? ' data-o="1"' : "");
+      const said = ext && !t.type ? null : t;
       if (id) {
         const s = byId.get(String(id));
         return '<button class="ams-x" data-act="clear" data-u="' + ui + '"' + where + ' title="Remove from slot">✕</button>' +
-          (s ? spoolRowHtml(s) + saidLine(s, t) : liveCard(t));
+          (s ? spoolRowHtml(s) + saidLine(s, said, ext) : liveCard(t));
       }
       const open = picking && picking.p === p.id && picking.u === ui && picking.s === i;
       return plainCard("+ Assign Spool", "No spool assigned", ' data-act="live-assign" data-k="' + set.kind + '" data-r="' + set.rank + '"' + where, "ams-empty ams-assign") +
-        saidLine(null, t) + (open ? pickerHtml() : "");
+        saidLine(null, said) + (open ? pickerHtml() : "");
     }
 
     function liveUnits(lv, p, byId) {
       const act = activeTray(lv);
-      const units = liveSets(lv).map(function (set) {
+      const units = liveSets(lv).filter(function (set) { return set.kind !== "ext" || !p.no_ext; }).map(function (set) {
         const ui = unitAt(p, set.kind, set.rank);
-        return '<div class="ams-unit">' + set.label + '</div><div class="ams-grid">' + set.trays.map(function (t, i) {
-          const on = act && act.unit === set.id && act.slot === i;
-          return '<div class="ams-cell col' + (on ? " active" : "") + '"><div class="ams-n">' + (set.kind === "ext" ? "E" : i + 1) + '</div>' + liveCell(p, set, ui, t, i, byId) + '</div>';
+        const ext = set.kind === "ext";
+        const two = ext && set.trays.length > 1;
+        return '<div class="ams-unit">' + set.label + '</div><div class="ams-grid' + (two ? " sides" : ext ? " solo" : "") + '">' + set.trays.map(function (t, i) {
+          const si = !ext ? i : two || ui < 0 ? t.slot : soleSlot(p.units[ui], t);
+          const on = act && act.unit === set.id && (act.slot === si || ext && !two);
+          return '<div class="ams-cell col' + (on ? " active" : "") + '"><div class="ams-n">' + (two ? "RL"[si] : ext ? "E" : i + 1) + '</div>' +
+            (two ? sideName(si) : "") + liveCell(p, set, ui, t, si, byId) + '</div>';
         }).join("") + '</div>';
       }).join("");
-      return units || '<div class="pnote">Waiting for the printer to report its slots...</div>';
+      return units || '<div class="pnote">' + (p.no_ext && (lv.ext || []).length ? "The external spool is hidden. Turn it on under Live Link." :
+        "Waiting for the printer to report its slots...") + '</div>';
     }
 
-    // Drop a spool assigned to a live slot once the printer reports it empty or an RFID spool goes in.
+    // A single External Spool box shows its own side's spool, else the one left on the other.
+    function soleSlot(u, t) {
+      return !u.slots[t.slot] && u.slots[1 - t.slot] ? 1 - t.slot : t.slot;
+    }
+
+    function extHtml(lv, p, byId) {
+      const set = liveSets({ units: [], ext: lv.ext })[0];
+      const ui = unitAt(p, "ext", 0);
+      const act = activeTray(lv);
+      return '<div class="ams-unit">External Spool</div><div class="ams-grid solo"><div class="ams-cell col' +
+        (act && act.unit === "ext" ? " active" : "") + '"><div class="ams-n">E</div>' + liveCell(p, set, ui, set.trays[0], 0, byId) + '</div></div>';
+    }
+
+    function sideName(slot) {
+      return '<div class="ext-side">' + (slot ? "Left Nozzle" : "Right Nozzle") + '</div>';
+    }
+
+    // Drop a spool assigned to an AMS slot once the printer reports it empty or an RFID spool goes in.
+    // An external spool stays until it's removed, as the printer can't tell what is on its holder.
     function dropPins() {
       let gone = false;
       cfg.forEach(function (p) {
@@ -1176,7 +1215,7 @@
         if (!lv) return;
         liveSets(lv).forEach(function (set) {
           const ui = unitAt(p, set.kind, set.rank);
-          if (ui < 0) return;
+          if (ui < 0 || set.kind === "ext") return;
           set.trays.forEach(function (t, i) {
             if ((t.rfid || t.empty) && p.units[ui].slots[i]) { p.units[ui].slots[i] = null; gone = true; }
           });
@@ -1211,7 +1250,13 @@
       if (u.kind === "ht") return same.length > 1 ? "AMS HT " + n : "AMS HT";
       if (u.kind === "mmu") return p.type === "creality" ? "CFS" : "MMU";
       if (u.kind === "tool") return u.slots.length > 1 ? "Toolheads" : "Toolhead";
-      return "External Spool";
+      return u.slots[1] ? "External Spools" : "External Spool";
+    }
+
+    // The left external spool is only listed once a spool is on it.
+    function shownSlots(u) {
+      if (u.kind !== "ext") return u.slots.map(function (_, i) { return i; });
+      return u.slots[1] ? [1, 0] : [0];
     }
 
     function manualCell(p, ui, si, byId, act) {
@@ -1221,6 +1266,7 @@
       const auto = !id && lv && u.kind === "tool" && u.slots.length === 1 && lv.active_spool ? byId.get(String(lv.active_spool)) : null;
       const s = id ? byId.get(String(id)) : auto;
       const where = ' data-p="' + esc(p.id) + '" data-u="' + ui + '" data-s="' + si + '"';
+      const two = u.kind === "ext" && !!u.slots[1];
       let card;
       if (s) {
         card = spoolRowHtml(s);
@@ -1232,28 +1278,49 @@
       const x = id ? '<button class="ams-x" data-act="clear"' + where + ' title="Remove from slot">✕</button>' : "";
       const open = picking && picking.p === p.id && picking.u === ui && picking.s === si && !id;
       const cr = p.type === "creality" && u.kind === "mmu";
-      const n = u.kind === "ext" ? "E" : u.kind === "tool" ? "T" + si : cr ? CFS(si) : u.kind === "mmu" ? si : si + 1;
+      const n = two ? "RL"[si] : u.kind === "ext" ? "E" : u.kind === "tool" ? "T" + si : cr ? CFS(si) : u.kind === "mmu" ? si : si + 1;
       const on = act && act.unit === u.kind && act.slot === si;
       const rep = cr || (p.type === "flashforge" && u.kind === "tool");
       const cu = rep && lv && (liveData.links || {})[p.id] === "live" ? lv.units.find(function (x) { return x.kind === "cfs"; }) : null;
       const said = saidLine(s, cu && cu.trays[si]);
       return '<div class="ams-cell' + (on ? " active" : "") + (rep ? " col" : "") + '"' + (auto ? ' title="The active spool in Moonraker"' : "") + '><div class="ams-n">' + n + '</div>' +
-        x + card + said + (open ? pickerHtml() : "") + '</div>';
+        (two ? sideName(si) : "") + x + card + said + (open ? pickerHtml() : "") + '</div>';
     }
 
-    function saidLine(s, g) {
+    function farColour(a, b) {
+      const rgb = function (v) {
+        const h = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(String(v || ""));
+        return h && h.slice(1).map(function (x) { return parseInt(x, 16); });
+      };
+      const x = rgb(a), y = rgb(b);
+      return !!(x && y) && Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) > 40;
+    }
+
+    function saidLine(s, g, ext) {
       if (!g) return "";
       if (g.empty) return '<div class="cfs-said"><span>Printer reports this slot empty</span></div>';
       const mat = s ? String((s.filament || {}).material || "") : "";
       const off = !!(mat && g.type && !sameMat(mat, g.type));
-      return '<div class="cfs-said' + (off ? " off" : "") + '"><span class="d" style="background:#' + esc(g.colour || "888888") + '"></span><span>' +
-        (off ? "Printer reports " + esc(g.type) + ", this spool is " + esc(mat) : "Printer reports " + esc([g.type, g.name !== g.type && g.name].filter(Boolean).join(" · "))) + '</span></div>';
+      const hue = !off && !!(ext && s) && farColour((s.filament || {}).color_hex, g.colour);
+      return '<div class="cfs-said' + (off || hue ? " off" : "") + '"><span class="d" style="background:#' + esc(g.colour || "888888") + '"></span><span>' +
+        (off ? "Printer reports " + esc(g.type) + ", this spool is " + esc(mat) : hue ? "Printer reports another colour than this spool" :
+          "Printer reports " + esc([g.type, g.name !== g.type && g.name].filter(Boolean).join(" · "))) + '</span></div>';
+    }
+
+    // A spool on an external holder that isn't on screen can be picked again.
+    function extShown(p, u, i) {
+      const lv = (liveData.links || {})[p.id] === "live" ? liveByLink(p.id) : null;
+      if (!lv || NET[p.type] && !lv.ext) return true;
+      const ext = lv.ext || [];
+      return !p.no_ext && (ext.length !== 1 || i === soleSlot(u, ext[0]));
     }
 
     function takenIds() {
       const set = new Set();
       cfg.forEach(function (p) {
-        p.units.forEach(function (u) { u.slots.forEach(function (id) { if (id) set.add(String(id)); }); });
+        p.units.forEach(function (u) {
+          u.slots.forEach(function (id, i) { if (id && (u.kind !== "ext" || extShown(p, u, i))) set.add(String(id)); });
+        });
       });
       return set;
     }
@@ -1327,7 +1394,7 @@
       }
       if (heads.printer !== p.id) return "";
       const stop = '<button class="sbtn ghost" data-act="heads-unbind" data-p="' + esc(p.id) + '">Stop Filling From Slices</button>';
-      const what = function (r) { return r.kind === "mmu" ? "Gate " + r.n : "T" + r.n; };
+      const what = function (r) { return r.kind === "ext" ? "External Spool" : r.kind === "mmu" ? "Gate " + r.n : "T" + r.n; };
       if (heads.hh) return hhNote(heads, preset, p);
       if (heads.error) {
         return '<div class="ams-note heads">' + (heads.error === "unit" ? "Add a toolhead or MMU so Spoolio can fill it from your slices." :
@@ -1347,11 +1414,15 @@
       let used = 0;
       const kl = !!NET[p.type];
       const klv = kl && (liveData.links || {})[p.id] === "live" ? liveByLink(p.id) : null;
+      // The holder beside a CFS, MMU or material station, as the printer reports it.
+      const holder = klv && klv.ext;
       const hh = klv && p.type !== "creality" ? liveMmu(klv, activeTray(klv)) : "";
       const units = p.units.map(function (u, ui) {
         if (hh && (u.kind === "mmu" || (u.kind === "tool" && u.slots.length === 1))) return "";
-        total += u.slots.length;
-        used += u.slots.filter(Boolean).length;
+        if (holder && u.kind === "ext") return "";
+        const shown = shownSlots(u);
+        total += shown.length;
+        used += shown.filter(function (i) { return u.slots[i]; }).length;
         const label = unitLabel(p, u);
         const key = "u:" + p.id + ":" + ui;
         const rm = '<button class="sbtn ghost' + (armed === key ? " armed" : "") + '" data-act="remove-unit" data-p="' + esc(p.id) +
@@ -1361,9 +1432,14 @@
           (u.slots.length > 1 ? "" : " disabled") + '>− ' + one + '</button>' +
           '<button class="sbtn ghost" data-act="grow" data-p="' + esc(p.id) + '" data-u="' + ui + '"' +
           (u.slots.length < GROW[u.kind] ? "" : " disabled") + '>+ ' + one + '</button>' : "";
-        const cells = u.slots.map(function (_, si) { return manualCell(p, ui, si, byId, klv ? activeTray(klv) : null); }).join("");
+        const cells = shown.map(function (si) { return manualCell(p, ui, si, byId, klv ? activeTray(klv) : null); }).join("");
         return '<div class="ams-unit"><span>' + label + '</span><span class="ubar">' + size + rm + '</span></div><div class="ams-grid">' + cells + '</div>';
-      }).join("") + hh;
+      }).join("") + hh + (holder && !p.no_ext ? extHtml(klv, p, byId) : "");
+      if (holder && !p.no_ext) {
+        const u = p.units.find(function (x) { return x.kind === "ext"; });
+        total += 1;
+        used += u && u.slots[0] ? 1 : 0;
+      }
       const hasExt = p.units.some(function (u) { return u.kind === "ext"; });
       const pk = "p:" + p.id;
       const name = renaming === p.id
@@ -1375,7 +1451,7 @@
       const ls = linkStatus(p);
       if (ls) sub = ls;
       const bar = '<div class="bar">' +
-        (live ? "" : '<button class="sbtn primary" data-act="link" data-p="' + esc(p.id) + '">Live Link</button>') +
+        (live && kl && !holder && !p.no_ext ? "" : '<button class="sbtn' + (live ? "" : " primary") + '" data-act="link" data-p="' + esc(p.id) + '">Live Link</button>') +
         (kl ? (p.units.some(function (u) { return u.kind === "tool"; }) ? "" : '<button class="sbtn" data-act="add-unit" data-kind="tool" data-p="' + esc(p.id) + '">+ Toolhead</button>') +
         (hh || p.type === "flashforge" || p.units.some(function (u) { return u.kind === "mmu"; }) ? "" : '<button class="sbtn" data-act="add-unit" data-kind="mmu" data-p="' + esc(p.id) + '">' + (p.type === "creality" ? "+ CFS" : "+ MMU") + '</button>') :
         live ? "" : '<button class="sbtn" data-act="add-unit" data-kind="ams" data-p="' + esc(p.id) + '">+ AMS</button>' +
@@ -1407,7 +1483,15 @@
     }
 
     function progTray(lv, t) {
-      if (t.unit === "ext") return lv.ext ? { label: "External Spool", tray: lv.ext } : null;
+      if (t.unit === "ext") {
+        const ext = lv.ext || [];
+        const e = ext.find(function (x) { return x.slot === t.slot; }) || ext[0];
+        if (!e) return null;
+        const p = cfg.find(function (x) { return x.id === lv.link; });
+        const u = p && !p.no_ext && p.units.find(function (x) { return x.kind === "ext"; });
+        const label = ext.length > 1 ? (e.slot ? "Left External Spool" : "Right External Spool") : "External Spool";
+        return { label: label, tray: spoolTray(u && u.slots[ext.length > 1 ? e.slot : soleSlot(u, e)]) || e };
+      }
       const u = lv.units.find(function (x) { return x.id === t.unit; });
       if (lv.kind === "net") return klTray(lv, t);
       if (!u || !u.trays[t.slot]) return null;
@@ -1779,8 +1863,9 @@
       } else if (p && (act === "assign" || act === "live-assign")) {
         const u = act === "assign" ? ui : unitAt(p, el.dataset.k, Number(el.dataset.r), true);
         const same = picking && picking.p === p.id && picking.u === u && picking.s === si;
-        picking = same ? null : { p: p.id, u: u, s: si };
+        picking = same ? null : { p: p.id, u: u, s: si, o: el.dataset.o };
       } else if (p && act === "clear") {
+        if (el.dataset.o) p.units[ui].slots.fill(null);
         p.units[ui].slots[si] = null;
         changed = true;
       } else if (p && act === "heads-bind") {
@@ -1815,11 +1900,14 @@
         p.serial = act === "link-save" && (!kt || kt === "flashforge") ? val("serial") : "";
         if (act === "link-remove") p.has_code = false;
         if (act === "link-save") {
+          const ext = form && form.querySelector('[data-f="ext"]');
+          if (ext) p.no_ext = !ext.checked;
+          const same = p.type === (kt || "bambu");
           p.type = kt || "bambu";
           p.user = kt === "prusalink" ? val("user") || "maker" : "";
           delete p.draft;
-          p.units = p.units.filter(function (u) { return kt ? GROW[u.kind] : !GROW[u.kind]; });
-          if (kt && !p.units.length) p.units.push({ kind: "tool", slots: [null] });
+          p.units = p.units.filter(function (u) { return kt ? GROW[u.kind] || same && u.kind === "ext" : !GROW[u.kind]; });
+          if (kt && !p.units.some(function (u) { return GROW[u.kind]; })) p.units.push({ kind: "tool", slots: [null] });
         }
         savePrinters();
         if (code || act === "link-remove") { orca.postMessage({ type: "printer_code", id: p.id, code: code }); if (code) p.has_code = true; }
@@ -1830,6 +1918,12 @@
       } else if (act === "pick" && picking) {
         const target = cfg.find(function (x) { return x.id === picking.p; });
         if (target) {
+          cfg.forEach(function (x) {
+            x.units.forEach(function (u) {
+              if (u.kind === "ext") u.slots = u.slots.map(function (id) { return String(id) === el.dataset.id ? null : id; });
+            });
+          });
+          if (picking.o) target.units[picking.u].slots.fill(null);
           target.units[picking.u].slots[picking.s] = el.dataset.id;
           changed = true;
         }

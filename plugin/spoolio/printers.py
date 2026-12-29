@@ -6,8 +6,8 @@ import re
 
 from .core import cfg, cfg_edit, progress_settings, source, stats_settings
 
-PRINTER_SLOTS = {"ams": 4, "ht": 1, "ext": 1}
-KLIPPER_SLOTS = {"mmu": 16, "tool": 8}
+PRINTER_SLOTS = {"ams": 4, "ht": 1, "ext": 2}
+KLIPPER_SLOTS = {"ext": 1, "mmu": 16, "tool": 8}
 NET = ("klipper", "prusalink", "octoprint", "creality", "flashforge")
 KEYLESS = ("klipper", "creality")
 SERIALED = ("bambu", "flashforge")
@@ -48,7 +48,8 @@ def parse_printers(value: object) -> list[dict]:
                          "ip": ip if re.fullmatch(host, ip) else "", "serial": serial if item.get("type") in SERIALED or not kl else "",
                          "type": item["type"] if kl else "bambu",
                          "user": str(item.get("user") or "").strip()[:32] if item.get("type") == "prusalink" else "",
-                         "orca": str(item.get("orca") or "").strip()[:120] if kl else ""})
+                         "orca": str(item.get("orca") or "").strip()[:120] if kl else "",
+                         **({"no_ext": True} if item.get("no_ext") else {})})
     return printers
 
 

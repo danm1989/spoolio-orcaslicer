@@ -87,6 +87,16 @@ def _find_job(ftp: _Ftps, job: dict) -> str | None:
     return None
 
 
+def nozzles(values: list) -> dict[int, int]:
+    """{filament: extruder} from Orca's filament_map, where 1 is the left nozzle and 2 the right."""
+    return {n: 2 - v for n, v in enumerate((_int(x) for x in values), 1) if v in (1, 2)}
+
+
+def gcode_nozzles(data: bytes) -> dict[int, int]:
+    match = re.search(rb"^; filament_map = ([\d,]+)", data, re.M)
+    return nozzles(match.group(1).decode().split(",")) if match else {}
+
+
 def parse_slice(data: bytes, file: str = "") -> list[dict] | None:
     """Grams per filament slot for the printed plate, from Metadata/slice_info.config."""
     plates = []
@@ -94,6 +104,7 @@ def parse_slice(data: bytes, file: str = "") -> list[dict] | None:
         meta = {m.get("key"): m.get("value") for m in plate.findall("metadata")}
         cal = any(is_cal(o.get("name") or "") for o in plate.findall("object"))
         rows = []
+        sides = nozzles((meta.get("filament_maps") or "").split())
         for item in plate.findall("filament"):
             try:
                 grams = float(item.get("used_g") or 0)
@@ -103,7 +114,7 @@ def parse_slice(data: bytes, file: str = "") -> list[dict] | None:
             if n > 0 and grams > 0:
                 rows.append({"n": n, "grams": round(grams, 2), "preset": str(item.get("tray_info_idx") or ""),
                              "colour": _hex6(item.get("color")), "material": str(item.get("type") or ""),
-                             **({"cal": True} if cal else {})})
+                             **({"nz": sides[n]} if n in sides else {}), **({"cal": True} if cal else {})})
         if rows:
             plates.append((_int(meta.get("index"), 0), rows))
     hint = re.search(r"plate_(\d+)", file)

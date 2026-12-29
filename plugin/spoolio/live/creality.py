@@ -157,6 +157,22 @@ def cr_slots(d: dict) -> list[dict]:
     return slots
 
 
+def cr_holder(d: dict) -> dict | None:
+    """The external spool holder, which the printer lists as a box of type 1."""
+    info = d.get("boxsInfo") if isinstance(d.get("boxsInfo"), dict) else {}
+    box = next((b for b in info.get("materialBoxs") or [] if isinstance(b, dict) and _fnum(b.get("type")) == 1), None)
+    if box is None:
+        return None
+    m = next((m for m in box.get("materials") or [] if isinstance(m, dict)), {})
+    col = str(m.get("color") or "").lstrip("#")
+    col = _hex6(col[1:] if len(col) == 7 else col)
+    kind = str(m.get("type") or "").strip()
+    full = (_fnum(m.get("state")) or 0) != 0 and bool(kind or col)
+    return {"tray_type": kind if full else "", "tray_color": col if full else "",
+            "tray_sub_brands": str(m.get("name") or "").strip() if full else "",
+            "on": _fnum(m.get("selected")) == 1}
+
+
 def cfs_name(i: int) -> str:
     return f"{i // 4 + 1}{'ABCD'[i % 4]}"
 
@@ -195,10 +211,14 @@ def cr_apply(pid: str, link: dict, d: dict, run: dict) -> None:
     slots = cr_slots(d)
     on = next((i for i, s in enumerate(slots) if s["on"]), -1)
     layer, layers = _fnum(d.get("layer")), _fnum(d.get("TotalLayer"))
+    # Without a CFS the toolhead's own spool is the external one.
+    holder = cr_holder(d) if slots else None
+    ext = bool(holder) and holder.pop("on")
     # No job id: the printer has none, so a print is known by its file.
     net_put(pid, link, gs, pct, Path(file).stem, file, _fnum(d.get("printLeftTime")), "",
             layer=int(layer) if layer else None, layers=int(layers) if layers else None,
-            tool=0 if on < 0 else -1, gate=on, cfs=slots)
+            tool=0 if on < 0 else -1, gate=on, cfs=slots, holder=holder,
+            src="ext" if ext else "mms" if on >= 0 else None)
 
 
 def cr_session(pid: str, link: dict, stop: threading.Event) -> None:

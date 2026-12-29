@@ -69,20 +69,21 @@ def mr_base(host: str) -> str:
 def net_put(pid: str, link: dict, gs: str, pct: int, name: str, file: str, left: float | None, job: str,
             gates: list | None = None, active: int | None = None, books: bool = False, layer=None, layers=None,
             tool: int = -1, gate: int = -1, stage: str | None = None, xmap: list | None = None,
-            cfs: list | None = None, past: dict | None = None) -> None:
+            cfs: list | None = None, past: dict | None = None, holder: dict | None = None,
+            src: str | None = None) -> None:
     """Merge one status from a non-Bambu printer into the live state."""
     with _live_lock:
         state = _live["printers"].setdefault(pid, {"name": link["name"], "units": {}, "ext": {}, "time": 0.0,
                                                   "link": pid, "kind": "net"})
         state.update(time=time.time(), gates=gates, active=active, books=books, xmap=xmap, cfs=cfs,
-                     past=past or {})
+                     past=past or {}, holder=holder)
         prog = state.setdefault("prog", {})
         was = prog.get("gcode_state")
         if gs != was:
             state["changed"] = time.monotonic()
         prog.update(gcode_state=gs, mc_percent=pct, layer_num=layer, total_layer_num=layers, subtask_name=name,
                     gcode_file=file, mc_remaining_time=round(max(0.0, left) / 60) if left is not None else None,
-                    tool=tool, gate=gate, stage=stage)
+                    tool=tool, gate=gate, stage=stage, src=src if holder is not None else None)
         if gs in ("FINISH", "FAILED"):
             if was in LIVE_STATES:
                 prog["end"] = time.time()

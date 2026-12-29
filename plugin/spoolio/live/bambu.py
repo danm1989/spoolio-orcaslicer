@@ -103,6 +103,11 @@ def live_apply(dev_id: str, name: str, doc: object, link: str = "") -> None:
         state["time"] = time.time()
         usage_heard(state)
         ams = report.get("ams")
+        if isinstance(ams, dict) and "ams_exist_bits" in ams:
+            try:
+                state["exist"] = int(str(ams["ams_exist_bits"]), 16)
+            except ValueError:
+                pass
         for unit in (ams.get("ams") if isinstance(ams, dict) else None) or []:
             if not isinstance(unit, dict) or _int(unit.get("id")) < 0:
                 continue
@@ -126,6 +131,13 @@ def live_apply(dev_id: str, name: str, doc: object, link: str = "") -> None:
                 state["ext"].clear()
             else:
                 state["ext"].update(ext)
+        vir = report.get("vir_slot")
+        for tray in vir if isinstance(vir, list) else []:
+            # Newer printers list their external spool holders here: 255 right or only, 254 left.
+            i = _int(tray.get("id")) if isinstance(tray, dict) else -1
+            if i in (254, 255):
+                holder = state.setdefault("vir", {}).setdefault(i, {})
+                holder.clear() if set(tray) <= {"id"} else holder.update(tray)
         job = {k: report[k] for k in ("gcode_state", "mc_percent", "subtask_name", "gcode_file") + JOB_KEYS
                if k in report}
         prog = state.setdefault("prog", {})
@@ -138,6 +150,8 @@ def live_apply(dev_id: str, name: str, doc: object, link: str = "") -> None:
         if isinstance(ex, dict):
             if "state" in ex:
                 prog["ex_now"] = (_int(ex["state"], 0) >> 4) & 0xF
+            if len(ex.get("info") or []) > 1:
+                prog["dual"] = True
             for e in ex.get("info") or []:
                 if isinstance(e, dict) and "snow" in e:
                     prog.setdefault("snow", {})[_int(e.get("id"), 0)] = _int(e["snow"])
@@ -198,14 +212,17 @@ def tray_key(p: dict) -> int:
     """Printer tray number feeding now: AMS unit*4+slot, AMS HT unit id, 254 external, -1 none.
 
     H2 printers report it per extruder as snow = ams_id << 8 | slot; others only have tray_now.
+    On a two-nozzle printer 254 is the left external spool and 255 the right one.
     """
     snow = p.get("snow") or {}
     if snow:
         n = snow.get(p.get("ex_now", 0), snow[min(snow)] if len(snow) == 1 else -1)
         unit, slot = n >> 8, n & 0xFF
-        if n < 0 or unit == 255:
+        if n < 0 or slot == 255:
             return -1
-        return 254 if unit == 254 else unit if unit >= 128 else unit * 4 + slot
+        if unit >= 254:
+            return 255 if unit == 255 and p.get("dual") else 254
+        return unit if unit >= 128 else unit * 4 + slot
     t = _int(p.get("tray_now"))
     return t if 0 <= t <= 254 else -1
 
@@ -223,13 +240,14 @@ def _live_prog(state: dict) -> dict | None:
     t = tray_key(p)
     if state.get("kind") == "net":
         g, k = _int(p.get("gate")), _int(p.get("tool"))
-        tray = {"unit": "mmu", "slot": g} if g >= 0 else {"unit": "tool", "slot": k} if k >= 0 else None
+        tray = {"unit": "ext", "slot": 0} if p.get("src") == "ext" else \
+            {"unit": "mmu", "slot": g} if g >= 0 else {"unit": "tool", "slot": k} if k >= 0 else None
     elif 0 <= t < 128:
         tray = {"unit": t // 4, "slot": t % 4}
     elif 128 <= t < 254:
         tray = {"unit": t, "slot": 0}
-    elif t == 254:
-        tray = {"unit": "ext", "slot": 0}
+    elif t >= 254:
+        tray = {"unit": "ext", "slot": int(t == 254 and bool(p.get("dual")))}
     name = str(p.get("subtask_name") or "").strip() or Path(str(p.get("gcode_file") or "")).name
     start, end = num("gcode_start_time"), p.get("end")
     return {"state": gs, "pct": num("mc_percent"), "left": num("mc_remaining_time"), "layer": num("layer_num"),
@@ -252,7 +270,8 @@ def live_snapshot() -> dict:
                     units.append({"id": "cfs", "kind": "cfs", "trays": [dict(_live_tray(i, g), empty=g["empty"])
                                                                         for i, g in enumerate(state["cfs"])]})
                 printers.append({"id": dev_id, "link": state.get("link", ""), "name": state["name"], "kind": "net",
-                                 "age": round(time.time() - state["time"]), "units": units, "ext": None,
+                                 "age": round(time.time() - state["time"]), "units": units,
+                                 "ext": [_live_tray(0, state["holder"])] if state.get("holder") is not None else None,
                                  "active_spool": state.get("active"), "books": bool(state.get("books")),
                                  "job": _live_prog(state)})
                 continue
@@ -262,7 +281,14 @@ def live_snapshot() -> dict:
                 size = 1 if unit_id >= 128 else 4
                 units.append({"id": unit_id, "kind": "ht" if unit_id >= 128 else "ams",
                               "trays": [_live_tray(i, slots.get(i, {})) for i in range(size)]})
-            ext = _live_tray(0, state["ext"]) if state["ext"] else None
+            holders = ext_spools(state)
+            shown = [h for h in holders if h[1] in (None, h[2])]
+            if len(holders) == 2 and holders[0][2] == holders[1][2]:
+                # One box for two holders reports the one feeding, else with an AMS on both, one filled in.
+                now = tray_key(state.get("prog") or {})
+                shown = [h for h in holders if h[0] == now] \
+                    or not free_sides(state) and [h for h in holders if h[4].get("tray_type")] or shown
+            ext = [_live_tray(h[2], h[4]) for h in shown[:2]]
             printers.append({"id": dev_id, "link": state.get("link", ""), "name": state["name"], "age": round(time.time() - state["time"]),
                              "units": units, "ext": ext, "job": _live_prog(state)})
         return {"links": dict(_live["links"]), "printers": printers}
@@ -400,7 +426,15 @@ def _where(unit_id: int, slot: int) -> str:
 
 
 from ..printers import printers_cfg
-from ..usage import JOB_KEYS, _note_tray, usage_event, usage_heard, usage_track
+from ..usage import (
+    JOB_KEYS,
+    _note_tray,
+    ext_spools,
+    free_sides,
+    usage_event,
+    usage_heard,
+    usage_track,
+)
 from .common import (
     LIVE_DEAD,
     LIVE_JUMP,
