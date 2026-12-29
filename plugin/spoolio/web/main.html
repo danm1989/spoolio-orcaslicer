@@ -510,7 +510,7 @@
   <div class="listbar">
     <div id="status">Loading...</div>
     <button id="add-spool" title="Add a Spool to Spoolman" hidden>+ Add Spool</button>
-    <button id="filters-toggle" aria-expanded="false">Filters &#9662;</button>
+    <button id="filters-toggle" aria-expanded="false">Sort &amp; Filter &#9662;</button>
   </div>
   <div id="filters-panel" hidden>
   <div class="filters">
@@ -1965,7 +1965,7 @@
     function filterLabel() {
       const active = (searchEl.value.trim() ? 1 : 0) + (materialEl.value ? 1 : 0) +
         (vendorEl.value ? 1 : 0) + (groupKeyEl.value !== "none" ? 1 : 0);
-      fToggle.innerHTML = "Filters" + (active ? " (" + active + ")" : "") +
+      fToggle.innerHTML = "Sort &amp; Filter" + (active ? " (" + active + ")" : "") +
         (fPanel.hidden ? " &#9662;" : " &#9652;");
     }
 

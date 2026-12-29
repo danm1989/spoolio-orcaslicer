@@ -187,7 +187,7 @@
   }
   function prev() {
     var p = pal(cur);
-    $("#tp").innerHTML = '<div class="tp-bar"><b>Spools</b><em>Filters ▾</em><span>+ Add Spool</span></div>' +
+    $("#tp").innerHTML = '<div class="tp-bar"><b>Spools</b><em>Sort &amp; Filter ▾</em><span>+ Add Spool</span></div>' +
       card("PETG HF - Cobalt Blue", "Bambu Lab", "#2850a8", 770, 77, sub("PETG", "#2850A8", "1.75mm", "AMS 1")) +
       card("PLA Basic - Jade White", "Bambu Lab", "#f2f2ec", 32, 3, sub("PLA", "#F2F2EC", "1.75mm", "Shelf"), 1);
     var r = function (n, a, b) { var v = ratio(a, b); return '<div><span>' + n + '</span><b class="' + (v >= 4.5 ? "ok" : v >= 3 ? "mid" : "no") + '">' + v.toFixed(1) + ' : 1 · ' + (v >= 4.5 ? "Easy to Read" : v >= 3 ? "Hard to Read" : "Too Faint") + '</b></div>'; };
