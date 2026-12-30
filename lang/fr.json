@@ -862,6 +862,8 @@
  "Dry again by {d} (every {n} days).": "Resécher avant le {d} (tous les {n} jours).",
  "Dry again by {d} ({m}, every {n} days).": "Resécher avant le {d} ({m}, tous les {n} jours).",
  "Drying overdue": "Séchage en retard",
+ "Drying overdue: dried {d}, dry every {n} days": "Séchage en retard : séchée le {d}, à sécher tous les {n} jours",
+ "Drying overdue: dried {d}, dry every day": "Séchage en retard : séchée le {d}, à sécher tous les jours",
  "Every {n} days": "Tous les {n} jours",
  "Every {n} days for this filament.": "Tous les {n} jours pour ce filament.",
  "Just now": "À l'instant",

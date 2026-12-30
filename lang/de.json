@@ -862,6 +862,8 @@
  "Dry again by {d} (every {n} days).": "Erneut trocknen bis {d} (alle {n} Tage).",
  "Dry again by {d} ({m}, every {n} days).": "Erneut trocknen bis {d} ({m}, alle {n} Tage).",
  "Drying overdue": "Trocknen überfällig",
+ "Drying overdue: dried {d}, dry every {n} days": "Trocknen überfällig: getrocknet am {d}, alle {n} Tage",
+ "Drying overdue: dried {d}, dry every day": "Trocknen überfällig: getrocknet am {d}, jeden Tag",
  "Every {n} days": "Alle {n} Tage",
  "Every {n} days for this filament.": "Alle {n} Tage für dieses Filament.",
  "Just now": "Gerade eben",

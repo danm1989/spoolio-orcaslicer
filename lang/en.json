@@ -867,6 +867,8 @@
  "Dry again by {d} (every {n} days).": "Dry again by {d} (every {n} days).",
  "Dry again by {d} ({m}, every {n} days).": "Dry again by {d} ({m}, every {n} days).",
  "Drying overdue": "Drying overdue",
+ "Drying overdue: dried {d}, dry every {n} days": "Drying overdue: dried {d}, dry every {n} days",
+ "Drying overdue: dried {d}, dry every day": "Drying overdue: dried {d}, dry every day",
  "Every {n} days": "Every {n} days",
  "Every {n} days for this filament.": "Every {n} days for this filament.",
  "Just now": "Just now",
