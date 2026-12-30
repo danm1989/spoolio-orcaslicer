@@ -1,41 +1,43 @@
 ## [0.20.0] - 2026-12-28
 
-Printers with both a direct drive and a Bowden extruder, such as the Bambu Lab X2D, can now have their own tuning for each one, and Wasted Filament now works on more printers. Booking has also been reworked, so Spoolio asks you when it can’t be sure which spool to use.
+Printers with both a direct drive and a Bowden extruder, such as the Bambu Lab X2D, can now have separate tuning for each extruder, and Wasted Filament works on more printers. Booking has also been reworked, so Spoolio asks you when it can't be sure which spool to use.
 
 ### Added
 - Added separate direct drive and Bowden tuning for printers that have both, such as the X2D ([#23](https://github.com/danm1989/spoolio-orcaslicer/issues/23) (@whipstein)), with a new Extruder switch in Edit Spool > OrcaSlicer Settings.
 
 - Added Wasted Filament and Usage Ratios for Flashforge, Klipper, PrusaLink, OctoPrint and Creality printers, counted from your sliced G-code for prints sliced while Spoolio is running.
 
-- Added a Spoolio Logo setting in Appearance. The logo takes your theme’s colours by default, or you can pick one of eight colour sets.
+- Added a Spoolio Logo setting in Appearance. The logo takes your theme's colours by default, or you can pick one of eight colour sets.
 
 - Added a Setting Overrides tab to Edit Spool > OrcaSlicer Settings, with everything on OrcaSlicer's filament Setting Overrides page, such as Z-hop height and type. Ticked settings override the printer for that filament.
 
-- Added the External Spool to Live Link on Bambu printers, Creality printers with a CFS, Klipper printers with Happy Hare and Flashforge printers with a material station, so you can assign a spool to it even when the printer reports nothing there. Two-nozzle Bambu printers with no AMS get a left and a right one. Untick Show External Spool under Live Link to hide it. With Book Automatically, a print whose colour or material doesn’t match the external spool waits for you to check it.
+- Added the External Spool to Live Link for Bambu printers, Creality printers with a CFS, Klipper printers with Happy Hare and Flashforge printers with a material station. You can assign a spool to it even when the printer reports nothing there. Two-nozzle Bambu printers with no AMS get a left and a right one. To hide it, untick Show External Spool under Live Link. With Book Automatically on, a print whose colour or material doesn't match the external spool waits for you to check it.
+
+- Added a dashed outline and a flame to spools that are overdue for drying, based on Last Dried and Dry Every.
 
 ### Changed
-- Book Automatically now only books a print when it’s sure which tray fed each filament, using the trays your Bambu printer reports. Anything else waits in Recent Bookings for you to check, for example after a spool change or runout, a dropped connection or an unreadable job file.
-  - Note: If your printer’s firmware doesn’t report those trays, prints with more than one filament now wait for you to book them.
+- Book Automatically now only books a print when it's sure which tray fed each filament, using the trays your Bambu printer reports. Anything else waits in Recent Bookings for you to check, for example after a spool change or runout, a dropped connection or an unreadable job file.
+  - Note: If your printer's firmware doesn't report those trays, prints with more than one filament now wait for you to book them.
 
 - The first row of the Calibrated Values grid is now called All Sizes.
 
 - Renamed the Filters button on the Spools page to Sort & Filter.
 
 ### Fixed
-- Fixed several booking problems: spools being charged twice, the wrong spool or another printer’s slice being used, undone prints that couldn’t be rebooked or left Stats wrong, and prints missed or under-counted after a dropped connection, sleep or closing OrcaSlicer. Printers are now followed without opening Spoolio first, and prints Spoolio didn’t see finish wait for you to check them.
-  - Note: The above fixes only manifested in certain scenarios, e.g. two printers connected and finishing prints at exactly the same time, or Spoolman dropping a connection due to a Docker reboot, an update etc. Some were also introduced and fixed as part of the filament tracking via G-code update for the printer firmwares mentioned above.
+- Fixed several booking problems: spools being charged twice, the wrong spool or another printer's slice being used, undone prints that couldn't be rebooked or left Stats wrong, and prints being missed or under-counted after a dropped connection, sleep or closing OrcaSlicer. Spoolio now follows your printers without you opening it first, and prints it didn't see finish wait for you to check them.
+  - Note: These only happened in certain cases, such as two connected printers finishing prints at exactly the same time, or Spoolman dropping its connection for a Docker reboot or an update. Some were also introduced and fixed while adding G-code based filament tracking for the printers listed under Added.
 
-- Fixed settings, usage and history being overwritten when Spoolio couldn’t read their files.
+- Fixed settings, usage and history being overwritten when Spoolio couldn't read their files.
 
 - Fixed a saved pressure advance value doing nothing when Enable Pressure Advance was off. Spoolio now switches it on.
 
 - Fixed pages not showing or presets not syncing because of unusual Spoolman data, and layout problems in narrow and short windows.
 
-- Fixed OrcaSlicer Settings in Spoolman being replaced when Spoolio couldn’t read them ([#27](https://github.com/danm1989/spoolio-orcaslicer/issues/27) (@PatrickGlatz)). Spoolio now leaves them as they are, names the filament, and backs up the old value to orca_settings_backup.jsonl before any change.
+- Fixed OrcaSlicer Settings in Spoolman being replaced when Spoolio couldn't read them ([#27](https://github.com/danm1989/spoolio-orcaslicer/issues/27) (@PatrickGlatz)). Spoolio now leaves them as they are, names the filament, and backs up the old value to orca_settings_backup.jsonl before any change.
 
 - Fixed Delete Old Fields also removing values that were never moved into OrcaSlicer Settings. It now keeps those fields and names them.
 
-- Fixed prints from the external spool on a two-nozzle printer’s right nozzle being booked to an AMS slot ([#23](https://github.com/danm1989/spoolio-orcaslicer/issues/23) (@whipstein)).
+- Fixed prints from the external spool on a two-nozzle printer's right nozzle being booked to an AMS slot ([#23](https://github.com/danm1989/spoolio-orcaslicer/issues/23) (@whipstein)).
 
 ## [0.19.0] - 2026-12-26
 
